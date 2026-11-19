@@ -1,0 +1,120 @@
+# 🚀 VideoAI macOS Studio — Development Progress Tracker
+
+**Repository:** `/Users/snehashis/Projects/videoai`  
+**Current Architecture:** Native macOS App (Tauri 2.0 + Rust + Python Sidecar + rmcp MCP Server)  
+**PRD Version:** [PRD-v2-Mac-App.md](file:///Users/snehashis/.gemini/antigravity/brain/38a4d0e8-207b-41ba-87a8-a6f34f63ec15/PRD-v2-Mac-App.md)  
+**Last Updated:** 2026-11-19  
+
+---
+
+## 📊 High-Level Roadmap & Milestones
+
+```
+Phase 1: Architecture & PRD ────────────► [100% DONE] ✅
+Phase 2: UI/UX Mockup & Visual Spec ────► [100% DONE] ✅
+Phase 3: Cargo Workspace & Tauri Shell ─► [100% DONE] ✅
+Phase 4: Python Sidecar & Multi-TTS ────► [100% DONE] ✅
+Phase 5: Visual Engines Integration ────► [NEXT UP] 🚀
+Phase 6: Native rmcp MCP Server ────────► [PLANNED] ⏳
+Phase 7: Hardware Render & Release ─────► [PLANNED] ⏳
+```
+
+---
+
+## 📋 Detailed Task Breakdown
+
+### Phase 1: Planning, Research & Product Requirements ✅
+- [x] Analyze reference Nuovance AI production factory pipeline
+- [x] Clone and evaluate Stickman Studio architecture (offline procedural stickman + Kokoro TTS)
+- [x] Deep research into Hindi & Bengali TTS engines:
+  - [x] `edge-tts` (Microsoft Neural voices: `hi-IN`, `bn-BD`, `bn-IN`)
+  - [x] `ai4bharat/IndicF5` (local inference, zero-shot voice cloning with macOS monkeypatch)
+  - [x] `Sarvam AI` (Bulbul v4-flash low latency)
+  - [x] `BuliAI` (Bangla native prosody)
+  - [x] `ElevenLabs` (multilingual API)
+- [x] Inspect existing promotion reels in `/Users/snehashis/Projects/promotion`:
+  - [x] `faceless_video` & `faceless_video_bn` (11 dynamic shots, canvas 2D, CDP pipe)
+  - [x] `tools/capture.mjs` (Headless Chrome WebSocket CDP → FFmpeg stream)
+- [x] Inspect and catalog skill downloads:
+  - [x] `bhul-bill-video-builder` (Remotion 9:16 Bangla Story + RMS audio lip-sync)
+  - [x] `Hasan_Skill_Zone` (16:9 & 9:16 Bangla Shadow-Puppet engine)
+  - [x] `faceless-shorts-skill` (6 styles: Zack D. 3D SDF, Night File, Inside Out, etc.)
+  - [x] `ai-video-editor` (7 motion-design styles + silence/mistake cut)
+- [x] Author comprehensive [PRD v2.5](file:///Users/snehashis/.gemini/antigravity/brain/38a4d0e8-207b-41ba-87a8-a6f34f63ec15/PRD-v2-Mac-App.md)
+
+---
+
+### Phase 2: UI/UX Specification & Interactive Mockup ✅
+- [x] Adopt **VideoAI Atelier v4** design system ([videoai_studio_mockup.html](file:///Users/snehashis/.gemini/antigravity/brain/38a4d0e8-207b-41ba-87a8-a6f34f63ec15/videoai_studio_mockup.html) & [atelier_v4.html](file:///Users/snehashis/Projects/videoai/docs/ui/atelier_v4.html))
+- [x] macOS native chrome with rail navigation (Projects, Studio, Styles, Voice Lab, Exports, Settings)
+- [x] Studio layout: 3-column storyboard + 9:16/16:9 responsive viewport stage + inspector tabs
+- [x] Multi-track timeline (Visual clip track with auto-duration flex + Voice audio waveform + draggable playhead)
+- [x] Voice Lab with language cards (English, हिन्दी, বাংলা), 8 provider engines, live waveform, cost meters
+- [x] Full Settings Hub (Appearance, Providers, Usage & Budget, AI & Script, System, Data)
+- [x] New Project Modal with Idea/Script/SRT modes, WPM timing generator, and SRT/VTT export
+
+---
+
+### Phase 3: Project Scaffolding & Tauri 2.0 Shell ✅
+- [x] Install Rust & Cargo toolchain (`v1.100.0` aarch64-apple-darwin)
+- [x] Initialize Cargo workspace root (`Cargo.toml`)
+- [x] Create `crates/common`:
+  - [x] Manifest data schemas (`Project`, `Cue`, `Aspect`, `Language`, `StylePreset`)
+  - [x] TTS types (`TTSProvider`, `TTSRequest`, `TTSResponse`, `WordTiming`, `VoiceInfo`)
+  - [x] Error definitions (`VideoAIError`)
+- [x] Create `crates/render-engine`:
+  - [x] FFmpeg `h264_videotoolbox` hardware encoding pipe (`ffmpeg_pipe.rs`)
+  - [x] Headless Chrome CDP streamer architecture (`cdp_streamer.rs`)
+- [x] Create `crates/mcp-server`:
+  - [x] Stdio JSON-RPC MCP server (`videoai-mcp`)
+  - [x] Implemented tools: `create_project`, `list_styles`, `render_video`, `quick_promo_reel`
+- [x] Create `crates/app`:
+  - [x] Tauri native entry point (`videoai-app`)
+- [x] Verify full workspace compilation with `cargo check` and `cargo build`
+- [x] Set up `frontend/` with Atelier v4 interface and dependencies
+
+---
+
+### Phase 4: Python AI Sidecar & Audio Studio ✅
+- [x] Set up `services/python-sidecar` with FastAPI daemon on `:8765`
+- [x] Implement `edge-tts` provider (Hi: Swara/Madhur, Bn: Nabanita/Pradeep/Tanishaa, En: Guy/Jenny)
+- [x] Port `IndicF5` zero-shot cloning with `torchaudio`/`soundfile` monkeypatch for Apple Silicon
+- [x] Implement API connectors for Sarvam AI, BuliAI, and ElevenLabs with graceful fallbacks
+- [x] Integrate `tools/make_rms.py` for 30fps speech-to-mouth loudness extraction (SVG mouth animation)
+- [x] Integrate `faster-whisper` for word-level subtitle alignment and automatic WebVTT/SRT generation
+- [x] Build all-in-one `/pipeline/voice-studio` pipeline endpoint
+- [x] Implemented Rust async `SidecarClient` in `crates/render-engine` with full health & synthesis bindings
+
+---
+
+### Phase 5: Multi-Engine Visual Pipeline ⏳
+- [ ] Port `promotion/faceless_video` Tech Reel (11 shots + laser scanning + comparison)
+- [ ] Port `bhul-bill-video-builder` Remotion template with animated SVG characters
+- [ ] Port `faceless-shorts` Canvas 3D & Zack D. Films SDF shaders
+- [ ] Port `Hasan_Skill_Zone` Shadow-Puppet engine (dual 16:9 & 9:16)
+- [ ] Implement dynamic subtitle renderer with keyword yellow/red pops
+
+---
+
+### Phase 6: Model Context Protocol (MCP) Server ⏳
+- [ ] Implement `rmcp` tools:
+  - [ ] `create_project`
+  - [ ] `generate_script`
+  - [ ] `synthesize_voice`
+  - [ ] `list_styles`
+  - [ ] `build_storyboard`
+  - [ ] `render_contact_sheet`
+  - [ ] `render_video`
+  - [ ] `quick_promo_reel`
+- [ ] Configure `videoai-mcp` stdio connector for Antigravity & Claude Desktop
+
+---
+
+### Phase 7: Hardware Optimization & Distribution ⏳
+- [ ] Verify FFmpeg `h264_videotoolbox` hardware acceleration on Apple Silicon M-series
+- [ ] Automated end-to-end selftest script (`scripts/selftest.sh`)
+- [ ] Bundle universal macOS `.app` and `.dmg`
+
+---
+
+*Update this progress log as each milestone completes.*
