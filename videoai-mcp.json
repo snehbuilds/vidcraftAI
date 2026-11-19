@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "videoai": {
+      "command": "/Users/snehashis/Projects/videoai/target/debug/videoai-mcp",
+      "args": [],
+      "env": {
+        "VIDEOAI_WORKSPACE": "/Users/snehashis/Projects/videoai",
+        "RUST_LOG": "info"
+      }
+    }
+  }
+}

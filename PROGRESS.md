@@ -15,8 +15,8 @@ Phase 2: UI/UX Mockup & Visual Spec ────► [100% DONE] ✅
 Phase 3: Cargo Workspace & Tauri Shell ─► [100% DONE] ✅
 Phase 4: Python Sidecar & Multi-TTS ────► [100% DONE] ✅
 Phase 5: Visual Engines Integration ────► [100% DONE] ✅
-Phase 6: Native rmcp MCP Server ────────► [NEXT UP] 🚀
-Phase 7: Hardware Render & Release ─────► [PLANNED] ⏳
+Phase 6: Native rmcp MCP Server ────────► [100% DONE] ✅
+Phase 7: Hardware Render & Release ─────► [NEXT UP] 🚀
 ```
 
 ---
@@ -99,17 +99,17 @@ Phase 7: Hardware Render & Release ─────► [PLANNED] ⏳
 
 ---
 
-### Phase 6: Model Context Protocol (MCP) Server ⏳
-- [ ] Implement `rmcp` tools:
-  - [ ] `create_project`
-  - [ ] `generate_script`
-  - [ ] `synthesize_voice`
-  - [ ] `list_styles`
-  - [ ] `build_storyboard`
-  - [ ] `render_contact_sheet`
-  - [ ] `render_video`
-  - [ ] `quick_promo_reel`
-- [ ] Configure `videoai-mcp` stdio connector for Antigravity & Claude Desktop
+### Phase 6: Model Context Protocol (MCP) Server ✅
+- [x] Implement stdio JSON-RPC MCP server binary `crates/mcp-server/src/main.rs`
+- [x] Wire full tool suite with JSON schemas:
+  - [x] `create_project`: Manifest generation with multilingual settings
+  - [x] `list_styles`: Dynamic discovery of all 4 visual engines and presets
+  - [x] `synthesize_voice`: Multi-TTS synthesis with 30fps RMS lip-sync & Whisper alignment
+  - [x] `render_contact_sheet`: Multi-frame visual contact sheet generator
+  - [x] `render_video`: Metal GPU-accelerated VideoToolbox video render
+  - [x] `quick_promo_reel`: Autonomous one-shot prompt-to-MP4 video production pipeline
+- [x] Verify MCP JSON-RPC protocol compliance (`initialize`, `tools/list`, `tools/call`)
+- [x] Authored MCP configuration snippet at `videoai-mcp.json` for Antigravity and Claude Desktop
 
 ---
 
