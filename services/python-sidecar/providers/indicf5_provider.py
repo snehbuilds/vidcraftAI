@@ -49,7 +49,10 @@ def synthesize_indicf5(
     """
     import numpy as np
     import soundfile as sf
-    from ..config import DEFAULT_INDICF5_REF_AUDIO, DEFAULT_INDICF5_REF_TEXT
+    try:
+        from config import DEFAULT_INDICF5_REF_AUDIO, DEFAULT_INDICF5_REF_TEXT
+    except ImportError:
+        from ..config import DEFAULT_INDICF5_REF_AUDIO, DEFAULT_INDICF5_REF_TEXT
 
     ref_audio = ref_audio_path or DEFAULT_INDICF5_REF_AUDIO
     ref_transcript = ref_text or DEFAULT_INDICF5_REF_TEXT

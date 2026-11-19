@@ -7,4 +7,7 @@ __pycache__/
 *.pyc
 .cache/
 dist/
+frontend/dist/
+frontend/node_modules/
 renders/
+.env

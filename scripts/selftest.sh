@@ -6,7 +6,7 @@ ROOT="$( cd "$DIR/.." && pwd )"
 cd "$ROOT"
 
 echo "=========================================================="
-echo "🧪 VideoAI macOS Studio — Automated Diagnostic & Self-Test"
+echo "🧪 VidCraft macOS Studio — Automated Diagnostic & Self-Test"
 echo "=========================================================="
 
 FAILED=0
@@ -110,7 +110,7 @@ fi
 echo ""
 echo "=========================================================="
 if [ $FAILED -eq 0 ]; then
-  echo "🎉 ALL TESTS PASSED! VideoAI macOS Studio is production-ready."
+  echo "🎉 ALL TESTS PASSED! VidCraft macOS Studio is production-ready."
   exit 0
 else
   echo "❌ $FAILED TEST(S) FAILED. Inspect logs above."

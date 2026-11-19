@@ -1,0 +1,42 @@
+{
+  "project_id": "demo",
+  "project_name": "The tiny habit",
+  "cues": [
+    {
+      "start": 0,
+      "end": 2.09,
+      "text": "Small habits can change your life.",
+      "title": "The tiny habit"
+    },
+    {
+      "start": 2.09,
+      "end": 4.7,
+      "text": "Start with just two minutes every day.",
+      "title": "Two minutes"
+    },
+    {
+      "start": 4.7,
+      "end": 7.84,
+      "text": "Consistency matters more than perfection.",
+      "title": "Keep showing up"
+    },
+    {
+      "start": 7.84,
+      "end": 11.5,
+      "text": "Watch your progress grow over time.",
+      "title": "The transformation"
+    }
+  ],
+  "audio_path": "/Users/snehashis/.cache/videoai/audio_renders/tts_b45671895b.mp3",
+  "rms_path": "/Users/snehashis/.cache/videoai/audio_renders/studio_c723e1618f_rms.json",
+  "duration": 11.496,
+  "aspect": "9:16",
+  "style": "folk",
+  "lang": "en",
+  "provider": "edge-tts",
+  "voice": "Jenny",
+  "saved_at": 1795111885.339935,
+  "local_audio_path": "/Users/snehashis/Projects/videoai/projects/demo/voiceover.mp3",
+  "project_dir": "/Users/snehashis/Projects/videoai/projects/demo",
+  "movies_dir": "/Users/snehashis/Movies/VidCraft/Projects/The_tiny_habit"
+}

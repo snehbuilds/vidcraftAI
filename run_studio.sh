@@ -27,4 +27,8 @@ PORT=3000
 echo "🌐 Starting VideoAI Studio Frontend on http://127.0.0.1:$PORT..."
 echo ""
 echo "Press Ctrl+C to terminate studio."
-npx --yes serve -l $PORT frontend
+if [ -d "frontend/dist" ]; then
+  npx --yes serve -l $PORT frontend/dist
+else
+  npx --yes serve -l $PORT frontend
+fi

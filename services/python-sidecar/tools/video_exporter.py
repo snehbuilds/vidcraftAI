@@ -1,0 +1,401 @@
+import os
+import re
+import sys
+import math
+import shutil
+import tempfile
+import subprocess
+from pathlib import Path
+from typing import List, Dict, Any, Optional
+from PIL import Image, ImageDraw, ImageFont
+
+# Add Stickman-Studio to sys.path if available
+STICKMAN_SRC = Path(__file__).resolve().parents[3] / "Stickman-Studio" / "src"
+if STICKMAN_SRC.exists() and str(STICKMAN_SRC) not in sys.path:
+    sys.path.insert(0, str(STICKMAN_SRC))
+
+try:
+    from animation.stickman import StickmanRenderer
+    HAS_STICKMAN = True
+except Exception as e:
+    print(f"[VideoAI Exporter] Note: StickmanRenderer not available ({e})")
+    HAS_STICKMAN = False
+
+# Style themes (accent color, bg color, icon, name)
+STYLE_THEMES = {
+    "tech": {"accent": (183, 160, 250), "bg_start": (15, 18, 26), "bg_end": (8, 9, 14), "icon": "⚡", "name": "Tech Explainer", "laser": (183, 160, 250)},
+    "stick": {"accent": (255, 107, 53), "bg_start": (24, 26, 32), "bg_end": (14, 15, 18), "icon": "✳", "name": "Stickman Story", "laser": (255, 107, 53)},
+    "folk": {"accent": (230, 166, 109), "bg_start": (28, 22, 18), "bg_end": (12, 10, 8), "icon": "🎭", "name": "Bangla Folk", "laser": (230, 166, 109)},
+    "noir": {"accent": (240, 120, 140), "bg_start": (22, 16, 20), "bg_end": (10, 8, 10), "icon": "◉", "name": "Night File", "laser": (240, 120, 140)},
+    "paper": {"accent": (210, 190, 150), "bg_start": (25, 23, 20), "bg_end": (14, 12, 10), "icon": "✦", "name": "Paper Atlas", "laser": (210, 190, 150)},
+    "motion": {"accent": (190, 160, 255), "bg_start": (24, 18, 36), "bg_end": (10, 8, 16), "icon": "✺", "name": "Creator Motion", "laser": (190, 160, 255)},
+    "clean": {"accent": (156, 173, 159), "bg_start": (18, 24, 20), "bg_end": (8, 12, 10), "icon": "◈", "name": "Clean Tech", "laser": (156, 173, 159)},
+    "deep": {"accent": (100, 210, 220), "bg_start": (12, 24, 28), "bg_end": (6, 12, 14), "icon": "◎", "name": "Deep Dive 3D", "laser": (100, 210, 220)},
+    "default": {"accent": (183, 160, 250), "bg_start": (18, 16, 26), "bg_end": (9, 9, 11), "icon": "✦", "name": "VidCraft Story", "laser": (183, 160, 250)}
+}
+
+_FONT_CACHE = {}
+
+def get_font(size: int, is_bold: bool = False):
+    """Load appropriate system font for Bengali, Hindi, or Latin text with caching."""
+    key = (size, is_bold)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+
+    candidate_paths = [
+        "/System/Library/Fonts/KohinoorBangla.ttc",
+        "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+        "/System/Library/Fonts/Kohinoor.ttc",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+    ]
+    for p in candidate_paths:
+        if os.path.exists(p):
+            try:
+                f = ImageFont.truetype(p, size)
+                _FONT_CACHE[key] = f
+                return f
+            except Exception:
+                continue
+    f = ImageFont.load_default()
+    _FONT_CACHE[key] = f
+    return f
+
+def wrap_text(text: str, font: ImageFont.ImageFont, max_width: int, draw: ImageDraw.ImageDraw) -> List[str]:
+    """Wrap words to fit inside max_width."""
+    words = text.split()
+    if not words:
+        return []
+    lines = []
+    current_line = []
+    for word in words:
+        test_line = " ".join(current_line + [word])
+        bbox = draw.textbbox((0, 0), test_line, font=font)
+        w = bbox[2] - bbox[0]
+        if w <= max_width:
+            current_line.append(word)
+        else:
+            if current_line:
+                lines.append(" ".join(current_line))
+                current_line = [word]
+            else:
+                lines.append(word)
+    if current_line:
+        lines.append(" ".join(current_line))
+    return lines
+
+def ease_out_back(x: float) -> float:
+    c1 = 1.70158
+    c3 = c1 + 1.0
+    return 1.0 + c3 * math.pow(x - 1.0, 3) + c1 * math.pow(x - 1.0, 2)
+
+def render_dynamic_frame(
+    t: float,
+    cue: Dict[str, Any],
+    scene_idx: int,
+    total_scenes: int,
+    width: int,
+    height: int,
+    style_key: str,
+    project_name: str,
+    stickman_renderer: Optional[Any] = None
+) -> Image.Image:
+    """
+    Renders an animated video frame at timestamp `t` (seconds).
+    Includes dynamic camera ease, scanning laser, kinetic text cards, and animated stickman if style=='stick'.
+    """
+    theme = STYLE_THEMES.get(style_key.lower(), STYLE_THEMES["default"])
+    accent = theme["accent"]
+    bg_start = theme["bg_start"]
+    bg_end = theme["bg_end"]
+    laser_color = theme.get("laser", accent)
+
+    scene_start = cue.get("start", 0.0)
+    scene_end = cue.get("end", scene_start + 4.0)
+    scene_dur = max(0.1, scene_end - scene_start)
+    scene_t = max(0.0, min(scene_dur, t - scene_start))
+    scene_progress = scene_t / scene_dur
+
+    # Create base RGBA canvas
+    img = Image.new("RGBA", (width, height), (*bg_end, 255))
+    draw = ImageDraw.Draw(img)
+
+    # 1. Subtle animated gradient background
+    pulse = 0.05 * math.sin(t * 2.5)
+    for y in range(0, height, 4):
+        ratio = min(1.0, max(0.0, (y / float(height)) + pulse))
+        r = int(bg_start[0] * (1.0 - ratio) + bg_end[0] * ratio)
+        g = int(bg_start[1] * (1.0 - ratio) + bg_end[1] * ratio)
+        b = int(bg_start[2] * (1.0 - ratio) + bg_end[2] * ratio)
+        draw.rectangle([(0, y), (width, y + 3)], fill=(r, g, b, 255))
+
+    # 2. Tech grid & scanning laser beam
+    grid_spacing = int(width * 0.1)
+    grid_alpha = int(18 + 8 * math.sin(t * 3.0))
+    for gx in range(0, width, grid_spacing):
+        draw.line([(gx, 0), (gx, height)], fill=(accent[0], accent[1], accent[2], grid_alpha), width=1)
+
+    laser_y = int(height * ((t * 0.25) % 1.0))
+    draw.line([(0, laser_y), (width, laser_y)], fill=(*laser_color, 80), width=3)
+    draw.line([(0, laser_y), (width, laser_y)], fill=(255, 255, 255, 140), width=1)
+
+    # 3. Top branding & Scene indicator
+    font_badge = get_font(max(22, int(width * 0.024)), is_bold=True)
+    badge_text = f"{theme['icon']}  {project_name.upper()}  •  SCENE {scene_idx + 1}/{total_scenes}"
+    draw.text((int(width * 0.08), int(height * 0.07)), badge_text, fill=(170, 170, 190, 240), font=font_badge)
+
+    # Top accent divider
+    draw.line(
+        [(int(width * 0.08), int(height * 0.10)), (int(width * 0.92), int(height * 0.10))],
+        fill=(55, 55, 70, 200),
+        width=2
+    )
+
+    # Scene Title
+    title = (cue.get("title") or f"Scene {scene_idx + 1}").strip()
+    font_title = get_font(max(34, int(width * 0.045)), is_bold=True)
+    draw.text((int(width * 0.08), int(height * 0.12)), title, fill=(*accent, 255), font=font_title)
+
+    # 4. Animated Content Rendering (Stickman or Kinetic Card)
+    if style_key.lower() == "stick" and stickman_renderer:
+        # --- STICKMAN STYLE ANIMATION ---
+        ground_y = int(height * 0.76)
+        draw.line([(0, ground_y), (width, ground_y)], fill=(70, 75, 95, 255), width=4)
+
+        # Stickman movement: walks in, gestures, speaks
+        stickman_poses = ["WALK_RIGHT", "POINT", "THINK", "STAND_BREATHE"]
+        pose = stickman_poses[scene_idx % len(stickman_poses)]
+        
+        # Position walks from 25% across screen
+        walk_offset = int(width * 0.15 * math.sin(scene_progress * math.pi))
+        char_x = int(width * 0.40) + (walk_offset if pose == "WALK_RIGHT" else 0)
+        
+        speaking = (int(t * 12) % 4) < 2
+        stickman_renderer.render_character_on_frame(
+            base_img=img,
+            cx=char_x,
+            cy=ground_y,
+            pose=pose,
+            scale=max(1.4, width / 620.0),
+            speaking=speaking,
+            time_sec=t
+        )
+
+        # Speech bubble / Subtitle card
+        card_w = int(width * 0.86)
+        card_h = int(height * 0.22)
+        card_x = int(width * 0.07)
+        card_y = int(height * 0.20)
+        draw.rounded_rectangle(
+            [(card_x, card_y), (card_x + card_w, card_y + card_h)],
+            radius=18,
+            fill=(18, 20, 28, 230),
+            outline=(*accent, 180),
+            width=2
+        )
+
+        font_text = get_font(max(26, int(width * 0.038)), is_bold=False)
+        text_lines = wrap_text(cue.get("text", ""), font_text, card_w - 40, draw)
+        ty = card_y + 24
+        for line in text_lines[:4]:
+            draw.text((card_x + 24, ty), line, fill=(245, 245, 250, 255), font=font_text)
+            ty += int(font_text.size * 1.4)
+
+    else:
+        # --- MOTION GRAPHICS / TECH EXPLAINER ANIMATION ---
+        # Kinetic Card with Spring Entry
+        entry_t = min(1.0, scene_t / 0.45)
+        pop_scale = ease_out_back(entry_t) if entry_t < 1.0 else 1.0
+
+        card_w = int(width * 0.84)
+        card_h = int(height * 0.44)
+        card_cx = width // 2
+        card_cy = int(height * 0.45)
+
+        # Scale card
+        scaled_w = int(card_w * pop_scale)
+        scaled_h = int(card_h * pop_scale)
+        card_x1 = card_cx - scaled_w // 2
+        card_y1 = card_cy - scaled_h // 2
+        card_x2 = card_x1 + scaled_w
+        card_y2 = card_y1 + scaled_h
+
+        # Semi-transparent glass card
+        draw.rounded_rectangle(
+            [(card_x1, card_y1), (card_x2, card_y2)],
+            radius=24,
+            fill=(20, 22, 32, 220),
+            outline=(*accent, 190),
+            width=2
+        )
+
+        # Inner highlight line
+        draw.line([(card_x1 + 30, card_y1 + 45), (card_x2 - 30, card_y1 + 45)], fill=(50, 55, 75, 180), width=1)
+
+        # Text inside card
+        font_text = get_font(max(28, int(width * 0.040)), is_bold=False)
+        text_lines = wrap_text(cue.get("text", ""), font_text, max(100, scaled_w - 60), draw)
+        ty = card_y1 + int(scaled_h * 0.22)
+        for line in text_lines[:5]:
+            draw.text((card_x1 + 32, ty), line, fill=(245, 245, 255, 255), font=font_text)
+            ty += int(font_text.size * 1.45)
+
+        # Audio reactive wave simulation at card bottom
+        wave_y = card_y2 - 35
+        for i in range(16):
+            wx = card_x1 + int((scaled_w / 16.0) * (i + 0.5))
+            wh = int(8 + 18 * math.sin(t * 8.0 + i * 0.7) * math.cos(t * 3.0))
+            draw.line([(wx, wave_y - wh), (wx, wave_y + wh)], fill=(*accent, 220), width=3)
+
+    # 5. Scene Progress bar at bottom
+    progress_y = int(height * 0.93)
+    draw.line([(int(width * 0.08), progress_y), (int(width * 0.92), progress_y)], fill=(45, 45, 55, 200), width=6)
+    progress_w = int((width * 0.84) * ((scene_idx + scene_progress) / float(total_scenes)))
+    draw.line([(int(width * 0.08), progress_y), (int(width * 0.08 + progress_w), progress_y)], fill=(*accent, 255), width=6)
+
+    return img.convert("RGB")
+
+def export_project_video(
+    project_name: str,
+    aspect: str,
+    style: str,
+    cues: List[Dict[str, Any]],
+    audio_path: Optional[str] = None,
+    duration: Optional[float] = None,
+    fps: int = 30,
+    quality: str = "1080p",
+    output_dir: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Renders an animated broadcast-ready MP4 video with real dynamic motion,
+    frame-by-frame streaming directly into FFmpeg with Apple Silicon VideoToolbox acceleration.
+    """
+    # 1. Determine Dimensions
+    if aspect == "9:16":
+        dims = (1080, 1920) if quality == "1080p" else (720, 1280) if quality == "720p" else (2160, 3840)
+    elif aspect == "16:9":
+        dims = (1920, 1080) if quality == "1080p" else (1280, 720) if quality == "720p" else (3840, 2160)
+    else:  # 1:1
+        dims = (1080, 1080) if quality != "720p" else (720, 720)
+
+    width, height = dims
+    safe_name = re.sub(r'[^a-zA-Z0-9_\u0980-\u09FF\u0900-\u097F]', '_', project_name).strip('_') or "vidcraft_video"
+
+    out_folder = Path(output_dir) if output_dir else Path.home() / "Movies" / "VidCraft" / "Exports"
+    out_folder.mkdir(parents=True, exist_ok=True)
+    out_mp4 = out_folder / f"{safe_name}_{aspect.replace(':', 'x')}_{int(os.times()[4])}.mp4"
+
+    # Initialize StickmanRenderer if needed
+    stickman_renderer = None
+    if style.lower() == "stick" and HAS_STICKMAN:
+        try:
+            stickman_renderer = StickmanRenderer()
+            print("[VideoAI Exporter] StickmanRenderer loaded for stickman animation")
+        except Exception as e:
+            print(f"[VideoAI Exporter] Could not initialize StickmanRenderer: {e}")
+
+    # Determine audio duration if available
+    audio_file = audio_path if (audio_path and os.path.exists(audio_path)) else None
+    audio_dur = duration
+    if audio_file and not audio_dur:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file],
+            capture_output=True, text=True
+        )
+        if probe.returncode == 0 and probe.stdout.strip():
+            try:
+                audio_dur = float(probe.stdout.strip())
+            except ValueError:
+                pass
+
+    total_dur = audio_dur or (cues[-1].get("end", 15.0) if cues else 15.0)
+    if not cues:
+        cues = [{"start": 0.0, "end": total_dur, "text": project_name, "title": "Overview"}]
+
+    cue_total = cues[-1].get("end", 0.0)
+    if total_dur > 0 and cue_total > 0 and abs(total_dur - cue_total) > 1.0:
+        scale = total_dur / cue_total
+        for c in cues:
+            c["start"] = round(c.get("start", 0) * scale, 3)
+            c["end"] = round(c.get("end", 1) * scale, 3)
+
+    total_frames = max(1, int(round(total_dur * fps)))
+    print(f"[VideoAI Exporter] Streaming {total_frames} animated frames ({total_dur:.1f}s @ {fps}fps) to {out_mp4}")
+
+    # Prepare FFmpeg streaming pipe
+    cmd = [
+        "ffmpeg", "-v", "error", "-y",
+        "-f", "image2pipe", "-vcodec", "png", "-r", str(fps), "-i", "-"
+    ]
+
+    if audio_file:
+        cmd.extend(["-i", audio_file, "-c:a", "aac", "-b:a", "192k"])
+    else:
+        cmd.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-c:a", "aac", "-b:a", "128k"])
+
+    # Apple Silicon VideoToolbox GPU acceleration
+    cmd.extend([
+        "-c:v", "h264_videotoolbox",
+        "-b:v", "8M",
+        "-pix_fmt", "yuv420p",
+        "-t", f"{total_dur:.3f}",
+        "-shortest",
+        "-movflags", "+faststart",
+        str(out_mp4)
+    ])
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    try:
+        # Pre-calculate active cue per frame
+        for f in range(total_frames):
+            t = f / float(fps)
+            # Find matching cue
+            active_cue_idx = 0
+            for idx, c in enumerate(cues):
+                if c.get("start", 0) <= t <= c.get("end", total_dur):
+                    active_cue_idx = idx
+                    break
+                elif c.get("start", 0) <= t:
+                    active_cue_idx = idx
+
+            cue = cues[active_cue_idx]
+
+            frame_img = render_dynamic_frame(
+                t=t,
+                cue=cue,
+                scene_idx=active_cue_idx,
+                total_scenes=len(cues),
+                width=width,
+                height=height,
+                style_key=style,
+                project_name=project_name,
+                stickman_renderer=stickman_renderer
+            )
+
+            frame_img.save(proc.stdin, "PNG")
+
+        proc.stdin.close()
+        proc.wait()
+
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg exited with error code {proc.returncode}")
+
+    except Exception as e:
+        proc.kill()
+        raise e
+
+    filesize_mb = round(out_mp4.stat().st_size / (1024 * 1024), 2)
+    print(f"[VideoAI Exporter] Render completed: {out_mp4.name} ({filesize_mb} MB)")
+
+    return {
+        "status": "success",
+        "video_path": str(out_mp4),
+        "filename": out_mp4.name,
+        "duration": round(total_dur, 2),
+        "filesize_mb": filesize_mb,
+        "width": width,
+        "height": height,
+        "aspect": aspect,
+        "style": style
+    }

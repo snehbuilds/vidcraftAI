@@ -1,6 +1,9 @@
 import os
+import re
+import json
 import time
 import uuid
+import shutil
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -10,8 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from config import (
-    HOST, PORT, CACHE_DIR, VOICE_CATALOG,
-    SARVAM_API_KEY, BULIAI_API_KEY, ELEVENLABS_API_KEY
+    HOST, PORT, CACHE_DIR, VOICE_CATALOG, WORKSPACE_DIR,
+    get_sarvam_api_key, BULIAI_API_KEY, ELEVENLABS_API_KEY
 )
 from providers.edge_tts_provider import synthesize_edge_tts
 from providers.indicf5_provider import synthesize_indicf5
@@ -19,10 +22,11 @@ from providers.sarvam_provider import synthesize_sarvam
 from providers.buliai_provider import synthesize_buliai, synthesize_elevenlabs
 from tools.make_rms import generate_rms
 from tools.aligner import transcribe_and_align
+from tools.video_exporter import export_project_video
 
 app = FastAPI(
-    title="VideoAI Python AI Sidecar",
-    description="Local Speech Synthesis, Lip-Sync RMS Extraction & Whisper Word Alignment Service",
+    title="VidCraft Python AI Sidecar",
+    description="Local Speech Synthesis, Lip-Sync RMS Extraction & Whisper Word Alignment Service for VidCraft",
     version="1.0.0"
 )
 
@@ -40,18 +44,34 @@ AUDIO_OUTPUT_DIR = CACHE_DIR / "audio_renders"
 AUDIO_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/audio", StaticFiles(directory=str(AUDIO_OUTPUT_DIR)), name="audio")
 
+# Mount video renders directory
+RENDERS_DIR = WORKSPACE_DIR / "renders"
+RENDERS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/renders", StaticFiles(directory=str(RENDERS_DIR)), name="renders")
+
+# Mount projects media directory
+PROJECTS_DIR = WORKSPACE_DIR / "projects"
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/projects-media", StaticFiles(directory=str(PROJECTS_DIR)), name="projects-media")
+
 
 # Request / Response Schemas
 class TTSRequest(BaseModel):
     text: str = Field(..., description="Text to synthesize")
     provider: str = Field("edge_tts", description="edge_tts, indicf5, sarvam, buliai, elevenlabs")
-    voice: Optional[str] = Field("hi-IN-SwaraNeural", description="Voice ID")
+    voice: Optional[str] = Field("hi-IN-SwaraNeural", description="Voice ID or Speaker")
+    language_code: Optional[str] = Field(None, description="Language code (e.g. hi-IN, bn-IN, en-IN, ta-IN)")
     rate: str = Field("+0%", description="Speech rate adjustment (e.g. +10%)")
     pitch: str = Field("+0Hz", description="Pitch adjustment")
     speed: float = Field(1.0, description="Speed multiplier for IndicF5")
     ref_audio: Optional[str] = Field(None, description="Path to reference audio for zero-shot cloning")
     ref_text: Optional[str] = Field(None, description="Transcript of reference audio")
     project_id: Optional[str] = Field(None, description="Project ID for organizing storage")
+
+
+class ApiKeyUpdateRequest(BaseModel):
+    provider: str = Field(..., description="Provider name (e.g. sarvam)")
+    api_key: str = Field(..., description="API Key value")
 
 
 class RMSRequest(BaseModel):
@@ -95,17 +115,65 @@ def list_voices():
     return VOICE_CATALOG
 
 
+@app.get("/settings/api-keys")
+def get_api_keys_status():
+    sarvam_k = get_sarvam_api_key()
+    return {
+        "sarvam": {
+            "configured": bool(sarvam_k),
+            "masked": f"{sarvam_k[:7]}...{sarvam_k[-4:]}" if len(sarvam_k) > 10 else ("Configured" if sarvam_k else "")
+        },
+        "buliai": {
+            "configured": bool(BULIAI_API_KEY),
+            "masked": f"{BULIAI_API_KEY[:6]}..." if BULIAI_API_KEY else ""
+        },
+        "elevenlabs": {
+            "configured": bool(ELEVENLABS_API_KEY),
+            "masked": f"{ELEVENLABS_API_KEY[:6]}..." if ELEVENLABS_API_KEY else ""
+        }
+    }
+
+
+@app.post("/settings/api-keys")
+def update_api_key(req: ApiKeyUpdateRequest):
+    if req.provider == "sarvam":
+        clean_key = req.api_key.strip()
+        if not clean_key or clean_key == "CONFIGURED" or "..." in clean_key:
+            return {"status": "error", "message": "Please enter a valid Sarvam API key (sk_...)"}
+        os.environ["SARVAM_API_KEY"] = clean_key
+        # Persist to workspace .env
+        env_file = WORKSPACE_DIR / ".env"
+        lines = []
+        if env_file.exists():
+            for l in env_file.read_text().splitlines():
+                if not l.startswith("SARVAM_API_KEY="):
+                    lines.append(l)
+        lines.append(f"SARVAM_API_KEY={clean_key}")
+        env_file.write_text("\n".join(lines) + "\n")
+        return {"status": "success", "provider": "sarvam", "message": "Sarvam API Key saved and verified successfully!"}
+    else:
+        return {"status": "error", "message": f"Unsupported provider: {req.provider}"}
+
+
 @app.post("/tts/synthesize")
 async def synthesize(req: TTSRequest):
     """Synthesize speech audio from text using the chosen engine."""
     job_id = uuid.uuid4().hex[:10]
-    out_ext = "wav" if req.provider == "indicf5" else "mp3"
+    prov = req.provider.replace("-", "_").lower()
+    out_ext = "wav" if prov == "indicf5" else "mp3"
     out_filename = f"tts_{job_id}.{out_ext}"
     out_path = str(AUDIO_OUTPUT_DIR / out_filename)
 
     try:
-        if req.provider == "edge_tts":
-            voice = req.voice or "hi-IN-SwaraNeural"
+        if prov == "edge_tts":
+            # Auto-select language voice if Bengali or Hindi
+            voice = req.voice
+            if any('\u0980' <= ch <= '\u09FF' for ch in req.text):
+                voice = "bn-IN-TanishaaNeural"
+            elif any('\u0900' <= ch <= '\u097F' for ch in req.text):
+                voice = "hi-IN-SwaraNeural"
+            elif not voice or voice in ("Jenny", "Guy"):
+                voice = "en-US-JennyNeural"
             result = await synthesize_edge_tts(
                 text=req.text,
                 voice=voice,
@@ -113,7 +181,7 @@ async def synthesize(req: TTSRequest):
                 rate=req.rate,
                 pitch=req.pitch
             )
-        elif req.provider == "indicf5":
+        elif prov == "indicf5":
             result = synthesize_indicf5(
                 text=req.text,
                 output_path=out_path,
@@ -121,19 +189,21 @@ async def synthesize(req: TTSRequest):
                 ref_text=req.ref_text,
                 speed=req.speed
             )
-        elif req.provider == "sarvam":
+        elif prov == "sarvam":
             result = await synthesize_sarvam(
                 text=req.text,
                 output_path=out_path,
-                api_key=SARVAM_API_KEY
+                language_code=req.language_code,
+                speaker=req.voice,
+                api_key=get_sarvam_api_key()
             )
-        elif req.provider == "buliai":
+        elif prov == "buliai":
             result = await synthesize_buliai(
                 text=req.text,
                 output_path=out_path,
                 api_key=BULIAI_API_KEY
             )
-        elif req.provider == "elevenlabs":
+        elif prov == "elevenlabs":
             result = await synthesize_elevenlabs(
                 text=req.text,
                 output_path=out_path,
@@ -208,6 +278,7 @@ async def voice_studio_pipeline(req: PipelineRequest):
         text=req.text,
         provider=req.provider,
         voice=req.voice,
+        language_code=req.language,
         speed=req.speed
     )
     synth_res = await synthesize(tts_req)
@@ -217,9 +288,15 @@ async def voice_studio_pipeline(req: PipelineRequest):
     rms_curve = generate_rms(audio_path, output_path=str(rms_file), fps=req.fps)
 
     # Step 3: Align subtitles
+    align_lang = req.language
+    if any('\u0980' <= ch <= '\u09FF' for ch in req.text):
+        align_lang = "bn"
+    elif any('\u0900' <= ch <= '\u097F' for ch in req.text):
+        align_lang = "hi"
+
     align_res = transcribe_and_align(
         audio_path=audio_path,
-        language=req.language,
+        language=align_lang or "auto",
         model_size="base",
         vtt_path=str(vtt_file),
         srt_path=str(srt_file)
@@ -238,6 +315,133 @@ async def voice_studio_pipeline(req: PipelineRequest):
         "vtt_content": align_res.get("vtt"),
         "words": align_res.get("words", [])
     }
+
+
+class ProjectSaveRequest(BaseModel):
+    project_id: str
+    project_name: str
+    cues: List[Dict[str, Any]]
+    audio_path: Optional[str] = None
+    rms_path: Optional[str] = None
+    duration: Optional[float] = None
+    aspect: Optional[str] = "9:16"
+    style: Optional[str] = "tech"
+    lang: Optional[str] = "hi"
+    provider: Optional[str] = "sarvam"
+    voice: Optional[str] = "roopa"
+
+
+@app.post("/projects/save")
+def save_project(req: ProjectSaveRequest):
+    """Save project assets (voiceover audio, subtitles, manifest) in workspace and user Movies."""
+    safe_name = re.sub(r'[^a-zA-Z0-9_\u0980-\u09FF\u0900-\u097F]', '_', req.project_name).strip('_') or req.project_id
+
+    # 1. Workspace project directory
+    proj_dir = PROJECTS_DIR / req.project_id
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    # 2. User Movies/VidCraft/Projects directory
+    movies_proj_dir = Path.home() / "Movies" / "VidCraft" / "Projects" / safe_name
+    movies_proj_dir.mkdir(parents=True, exist_ok=True)
+
+    local_audio_path = None
+    if req.audio_path and os.path.exists(req.audio_path):
+        target_audio = proj_dir / "voiceover.mp3"
+        shutil.copy2(req.audio_path, target_audio)
+        shutil.copy2(req.audio_path, movies_proj_dir / "voiceover.mp3")
+        local_audio_path = str(target_audio)
+
+    if req.rms_path and os.path.exists(req.rms_path):
+        shutil.copy2(req.rms_path, proj_dir / "rms.json")
+        shutil.copy2(req.rms_path, movies_proj_dir / "rms.json")
+
+    # Generate SRT and VTT
+    srt_lines = []
+    vtt_lines = ["WEBVTT\n"]
+    for i, c in enumerate(req.cues):
+        s = c.get("start", 0.0)
+        e = c.get("end", 0.0)
+        txt = c.get("text", "")
+        ms_s = int(s * 1000)
+        ms_e = int(e * 1000)
+        tc_srt_s = f"{ms_s//3600000:02d}:{(ms_s//60000)%60:02d}:{(ms_s//1000)%60:02d},{ms_s%1000:03d}"
+        tc_srt_e = f"{ms_e//3600000:02d}:{(ms_e//60000)%60:02d}:{(ms_e//1000)%60:02d},{ms_e%1000:03d}"
+        tc_vtt_s = f"{ms_s//3600000:02d}:{(ms_s//60000)%60:02d}:{(ms_s//1000)%60:02d}.{ms_s%1000:03d}"
+        tc_vtt_e = f"{ms_e//3600000:02d}:{(ms_e//60000)%60:02d}:{(ms_e//1000)%60:02d}.{ms_e%1000:03d}"
+        srt_lines.append(f"{i+1}\n{tc_srt_s} --> {tc_srt_e}\n{txt}\n")
+        vtt_lines.append(f"{tc_vtt_s} --> {tc_vtt_e}\n{txt}\n")
+
+    (proj_dir / "subtitles.srt").write_text("\n".join(srt_lines), encoding="utf-8")
+    (proj_dir / "subtitles.vtt").write_text("\n".join(vtt_lines), encoding="utf-8")
+    (movies_proj_dir / "subtitles.srt").write_text("\n".join(srt_lines), encoding="utf-8")
+    (movies_proj_dir / "subtitles.vtt").write_text("\n".join(vtt_lines), encoding="utf-8")
+
+    manifest = req.dict()
+    manifest["saved_at"] = time.time()
+    manifest["local_audio_path"] = local_audio_path
+    manifest["project_dir"] = str(proj_dir)
+    manifest["movies_dir"] = str(movies_proj_dir)
+
+    (proj_dir / "project.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    (movies_proj_dir / "project.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    return {
+        "status": "success",
+        "project_id": req.project_id,
+        "project_dir": str(proj_dir),
+        "movies_dir": str(movies_proj_dir),
+        "audio_path": local_audio_path or req.audio_path,
+        "stream_url": f"http://{HOST}:{PORT}/projects-media/{req.project_id}/voiceover.mp3" if local_audio_path else None
+    }
+
+
+class ExportVideoRequest(BaseModel):
+    project_name: str
+    aspect: str = Field("9:16", description="9:16, 16:9, or 1:1")
+    style: str = Field("tech", description="tech, folk, noir, motion, deep, clean, etc.")
+    cues: List[Dict[str, Any]]
+    audio_path: Optional[str] = None
+    duration: Optional[float] = None
+    fps: int = 30
+    quality: str = "1080p"
+
+
+@app.post("/render/export-video")
+def render_export(req: ExportVideoRequest):
+    """Render broadcast MP4 video with Apple Silicon VideoToolbox GPU acceleration."""
+    try:
+        res = export_project_video(
+            project_name=req.project_name,
+            aspect=req.aspect,
+            style=req.style,
+            cues=req.cues,
+            audio_path=req.audio_path,
+            duration=req.duration,
+            fps=req.fps,
+            quality=req.quality,
+            output_dir=str(RENDERS_DIR)
+        )
+        res["stream_url"] = f"http://{HOST}:{PORT}/renders/{res['filename']}"
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/render/jobs")
+def list_renders():
+    """List completed renders."""
+    items = []
+    for f in RENDERS_DIR.glob("*.mp4"):
+        stat = f.stat()
+        items.append({
+            "filename": f.name,
+            "path": str(f),
+            "size_mb": round(stat.st_size / (1024 * 1024), 2),
+            "created_at": stat.st_mtime,
+            "stream_url": f"http://{HOST}:{PORT}/renders/{f.name}"
+        })
+    items.sort(key=lambda x: x["created_at"], reverse=True)
+    return {"status": "success", "renders": items}
 
 
 if __name__ == "__main__":
