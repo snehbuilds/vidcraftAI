@@ -118,6 +118,8 @@ Phase 7: Hardware Render & Release ─────► [100% DONE] 🎉 (ALL COMP
 - [x] Created and verified comprehensive automated diagnostic suite (`scripts/selftest.sh` passing 6/6 tests)
 - [x] Implemented unified studio bootstrapper (`run_studio.sh`) running Python AI Sidecar daemon and Atelier v4 frontend
 - [x] Verified broadcast-grade 1080x1920 MP4 test export at `renders/tech_reel_videotoolbox_10s.mp4`
+- [x] Bundled production macOS Application bundle: `dist/VideoAI Studio.app`
+- [x] Generated drag-and-drop Apple Disk Image installer: `dist/VideoAI-Studio-1.0.0-macOS-arm64.dmg` (26 MB)
 
 ---
 
