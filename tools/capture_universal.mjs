@@ -235,9 +235,10 @@ if (mode === 'preview') {
 
       const audioTrack = AUDIO_FILE || path.join(TEMPLATE_DIR, 'data/mix.wav');
       const hasAudio = audioTrack && fs.existsSync(audioTrack);
-      const totalFrames = Math.round(dur * FPS);
+      const customDur = getParam('seconds') ? Math.min(+getParam('seconds'), dur) : dur;
+      const totalFrames = Math.round(customDur * FPS);
 
-      console.log(`⚡ Encoding ${dur.toFixed(2)}s (${totalFrames} frames) via ${USE_VIDEOTOOLBOX ? 'Apple Silicon h264_videotoolbox' : 'libx264'}...`);
+      console.log(`⚡ Encoding ${customDur.toFixed(2)}s (${totalFrames} frames) via ${USE_VIDEOTOOLBOX ? 'Apple Silicon h264_videotoolbox' : 'libx264'}...`);
 
       const videoCodecArgs = USE_VIDEOTOOLBOX
         ? ['-c:v', 'h264_videotoolbox', '-b:v', '12M', '-pix_fmt', 'yuv420p']
