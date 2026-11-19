@@ -14,8 +14,8 @@ Phase 1: Architecture & PRD ────────────► [100% DONE] 
 Phase 2: UI/UX Mockup & Visual Spec ────► [100% DONE] ✅
 Phase 3: Cargo Workspace & Tauri Shell ─► [100% DONE] ✅
 Phase 4: Python Sidecar & Multi-TTS ────► [100% DONE] ✅
-Phase 5: Visual Engines Integration ────► [NEXT UP] 🚀
-Phase 6: Native rmcp MCP Server ────────► [PLANNED] ⏳
+Phase 5: Visual Engines Integration ────► [100% DONE] ✅
+Phase 6: Native rmcp MCP Server ────────► [NEXT UP] 🚀
 Phase 7: Hardware Render & Release ─────► [PLANNED] ⏳
 ```
 
@@ -87,12 +87,15 @@ Phase 7: Hardware Render & Release ─────► [PLANNED] ⏳
 
 ---
 
-### Phase 5: Multi-Engine Visual Pipeline ⏳
-- [ ] Port `promotion/faceless_video` Tech Reel (11 shots + laser scanning + comparison)
-- [ ] Port `bhul-bill-video-builder` Remotion template with animated SVG characters
-- [ ] Port `faceless-shorts` Canvas 3D & Zack D. Films SDF shaders
-- [ ] Port `Hasan_Skill_Zone` Shadow-Puppet engine (dual 16:9 & 9:16)
-- [ ] Implement dynamic subtitle renderer with keyword yellow/red pops
+### Phase 5: Multi-Engine Visual Pipeline ✅
+- [x] Port `promotion/faceless_video` Tech Reel (11 shots + laser scanning + glowing chips) to `templates/canvas-cdp/tech-reel`
+- [x] Port `bhul-bill-video-builder` Remotion template with animated SVG characters & RMS mouth sync to `templates/remotion/bangla-story`
+- [x] Port `faceless-shorts` Canvas 3D & Zack D. Films SDF shaders to `templates/canvas-cdp/night-file-3d`
+- [x] Port `Hasan_Skill_Zone` Shadow-Puppet engine (dual 16:9 & 9:16) with canvas bridge to `templates/canvas-cdp/shadow-puppet`
+- [x] Build modular `SubtitleRenderer` in `templates/dynamic-subtitles/subtitle_renderer.js` with bilingual typography and keyword pops
+- [x] Create `tools/capture_universal.mjs` with Headless Chrome CDP WebSocket streamer and Apple Silicon `h264_videotoolbox` hardware encoding
+- [x] Implement Rust `TemplateManager` in `crates/render-engine` with multi-engine discovery and render invocation
+- [x] Successfully generated 12-frame storyboard contact sheet at `docs/ui/tech_reel_sheet.jpg`
 
 ---
 

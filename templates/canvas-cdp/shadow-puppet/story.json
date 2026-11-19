@@ -1,0 +1,53 @@
+{
+  "brand": "Hasan Skill Zone",
+  "title": "ছোট যত্ন, বড় ভালোবাসা",
+  "language": "bn",
+  "kind": "fictional moral story",
+  "source_note": "কাল্পনিক পারিবারিক গল্প; কোনো হাদিস বা ঐতিহাসিক ঘটনা হিসেবে দাবি করা হয়নি।",
+  "duration": 40,
+  "voice": "assets/voice.wav",
+  "captions": true,
+  "music": false,
+  "scenes": [
+    {
+      "start": 0,
+      "end": 8,
+      "title": "এক গ্লাস পানি",
+      "narration": "মা ডাকলেন। কাজের ব্যস্ততার মাঝেও ছেলে তাঁর কাছে ছুটে গেল।",
+      "setting": "home",
+      "action": "call"
+    },
+    {
+      "start": 8,
+      "end": 16,
+      "title": "ছোট কাজ, বড় ভালোবাসা",
+      "narration": "মায়ের হাতে এক গ্লাস পানি তুলে দিল সে। মায়ের মুখে ফুটল হাসি।",
+      "setting": "home",
+      "action": "water"
+    },
+    {
+      "start": 16,
+      "end": 24,
+      "title": "বাবার পাশে",
+      "narration": "ফেরার পথে বাবার ভারী ব্যাগটা নিজের হাতে তুলে নিল।",
+      "setting": "street",
+      "action": "carry"
+    },
+    {
+      "start": 24,
+      "end": 32,
+      "title": "একসঙ্গে সময়",
+      "narration": "রাতে সবাই একসঙ্গে বসল। আজ কেউ ফোনে ব্যস্ত নয়।",
+      "setting": "home",
+      "action": "meal"
+    },
+    {
+      "start": 32,
+      "end": 40,
+      "title": "যত্নই ভালোবাসা",
+      "narration": "বড় উপহারের অপেক্ষা নয়। প্রতিদিনের ছোট যত্নেই প্রকাশ পায় ভালোবাসা।",
+      "setting": "courtyard",
+      "action": "together"
+    }
+  ]
+}

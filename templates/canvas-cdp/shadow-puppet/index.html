@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Shadow Puppet Universal Canvas</title>
+  <style>
+    body, html { margin: 0; padding: 0; overflow: hidden; background: #000; width: 1080px; height: 1920px; }
+    iframe { border: none; width: 1080px; height: 1920px; }
+  </style>
+</head>
+<body>
+  <iframe id="puppetFrame" src="preview/portrait.html"></iframe>
+  <script>
+    const iframe = document.getElementById('puppetFrame');
+    window.OP = {
+      ready: false,
+      duration: () => {
+        try {
+          return iframe.contentWindow.config ? iframe.contentWindow.config.duration : 42.0;
+        } catch { return 42.0; }
+      },
+      shots: () => {
+        try {
+          const cfg = iframe.contentWindow.config;
+          return cfg ? cfg.scenes.map((s, i) => ({ id: `S0${i+1}`, at: s.start, end: s.end, note: s.title || `Scene ${i+1}` })) : [];
+        } catch { return []; }
+      },
+      frame: (t, q) => {
+        const doc = iframe.contentDocument || iframe.contentWindow.document;
+        const cv = doc.querySelector('canvas');
+        if (iframe.contentWindow && iframe.contentWindow.seek) {
+          iframe.contentWindow.seek(t);
+        }
+        return cv ? cv.toDataURL('image/jpeg', q || 0.9) : '';
+      }
+    };
+    iframe.onload = () => {
+      setTimeout(() => {
+        window.OP.ready = true;
+      }, 600);
+    };
+  </script>
+</body>
+</html>
