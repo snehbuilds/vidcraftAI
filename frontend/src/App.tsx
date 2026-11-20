@@ -150,12 +150,42 @@ export const App: React.FC = () => {
           {page === 'voice' && (
             <VoiceLabPage
               project={currentProject}
+              prefs={prefs}
               onUpdateProject={handleUpdateCurrentProject}
+              onNavigateSettings={() => setPage('settings')}
               onGenerateVoice={async () => {
-                notify('Generating speech from Voice Lab...');
-                // Trigger generation logic
+                notify('Generating speech from Voice Lab with ' + currentProject.provider + '...');
+                try {
+                  const fullText = currentProject.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft';
+                  const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/pipeline/voice-studio`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      text: fullText,
+                      provider: currentProject.provider || 'sarvam',
+                      voice: currentProject.voice || 'Jenny',
+                      language: currentProject.lang || 'en',
+                      speed: currentProject.speed || 1.0,
+                      fps: 30,
+                    }),
+                  });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const data = await res.json();
+                  if (data.stream_url) {
+                    handleUpdateCurrentProject({
+                      audioUrl: data.stream_url,
+                      audioPath: data.audio_path,
+                      rmsPath: data.rms_path,
+                      duration: data.duration,
+                    });
+                    notify(`🎉 Voiceover (${data.duration || 0}s) generated & added to timeline!`);
+                  }
+                } catch (err: any) {
+                  notify(`Voiceover failed: ${err.message}`);
+                }
               }}
               isGeneratingAudio={false}
+              onNotify={notify}
             />
           )}
 

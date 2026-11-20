@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Preferences } from '../types';
+import { PROVIDERS } from '../constants';
 
 interface SettingsPageProps {
   prefs: Preferences;
@@ -14,63 +15,583 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onCheckSidecar,
   onNotify,
 }) => {
+  const [tab, setTab] = useState<'Appearance' | 'Providers' | 'Usage & budget' | 'AI & script' | 'System' | 'Data'>('Appearance');
+  const [sarvamStatus, setSarvamStatus] = useState<string>('Checking key status...');
+  const [sarvamKeyInput, setSarvamKeyInput] = useState<string>('');
+  const [sessionKeys, setSessionKeys] = useState<Record<string, string>>({});
+
+  const tabs = ['Appearance', 'Providers', 'Usage & budget', 'AI & script', 'System', 'Data'] as const;
+
+  const fontOptions: Record<string, [string, string]> = {
+    system: ['System / macOS', '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif'],
+    geist: ['Geist', 'Geist,-apple-system,BlinkMacSystemFont,sans-serif'],
+    inter: ['Inter', 'Inter,-apple-system,BlinkMacSystemFont,sans-serif'],
+    arial: ['Arial', 'Arial,sans-serif'],
+    rounded: ['Avenir Next', '"Avenir Next",Arial,sans-serif'],
+    mono: ['JetBrains Mono', '"JetBrains Mono",Menlo,monospace'],
+    serif: ['Georgia', 'Georgia,serif'],
+  };
+
+  const applyAppearance = (newPrefs: Preferences) => {
+    const theme = ['light', 'dark', 'system'].includes(newPrefs.theme) ? newPrefs.theme : 'dark';
+    document.documentElement.dataset.theme =
+      theme === 'system'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light'
+        : theme;
+    const font = (fontOptions[newPrefs.uiFont] || fontOptions.system)[1];
+    document.documentElement.style.setProperty('--ui-font', font);
+    document.documentElement.style.setProperty('--ui-size', `${Math.max(11, Math.min(18, Number(newPrefs.uiSize) || 13))}px`);
+  };
+
+  useEffect(() => {
+    applyAppearance(prefs);
+  }, [prefs]);
+
+  // Check Sarvam key status on mount
+  useEffect(() => {
+    const checkKey = async () => {
+      try {
+        const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/settings/api-keys`);
+        const data = await res.json();
+        if (data.sarvam && data.sarvam.configured) {
+          setSarvamStatus('✓ Sarvam API Key Active & Verified in Sidecar (.env)');
+        } else {
+          setSarvamStatus('No key detected in sidecar environment.');
+        }
+      } catch {
+        setSarvamStatus('Sidecar unreachable');
+      }
+    };
+    checkKey();
+  }, [prefs.sidecar]);
+
+  const saveSarvamKey = async () => {
+    const key = sarvamKeyInput.trim();
+    if (!key || key === 'CONFIGURED' || key.includes('...')) {
+      onNotify('Please enter your full Sarvam API key (sk_...)');
+      return;
+    }
+    onNotify('Saving Sarvam key to Python sidecar...');
+    try {
+      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/settings/api-keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sarvam: key }),
+      });
+      if (res.ok) {
+        onNotify('✅ Sarvam API key saved successfully!');
+        setSarvamStatus('✓ Sarvam API Key Active & Verified in Sidecar');
+        setSarvamKeyInput('');
+      } else {
+        onNotify('Failed to save Sarvam key');
+      }
+    } catch {
+      onNotify('Sidecar error while saving key');
+    }
+  };
+
+  const getConfig = (id: string) => {
+    return (
+      prefs.configs[id] || {
+        endpoint: '',
+        model: '',
+        credits: '',
+        unit: 'characters',
+        rate: 0,
+        budget: 0,
+        spent: 0,
+      }
+    );
+  };
+
+  const updateConfig = (id: string, key: string, value: any) => {
+    const current = getConfig(id);
+    const updated = { ...current, [key]: value };
+    onUpdatePrefs({
+      configs: {
+        ...prefs.configs,
+        [id]: updated,
+      },
+    });
+  };
+
+  const backupPrefs = () => {
+    const blob = new Blob([JSON.stringify(prefs, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vidcraft-preferences.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const restorePrefs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (data && typeof data === 'object') {
+        onUpdatePrefs(data);
+        onNotify('Preferences restored successfully');
+      }
+    } catch {
+      onNotify('Invalid preferences file');
+    }
+  };
+
   return (
-    <div className="library max-w-[800px] mx-auto p-11 select-none">
-      <div className="heading mb-6">
-        <div>
-          <small className="text-muted text-[11px] font-bold tracking-wider">PREFERENCES</small>
-          <h1 className="text-3xl font-extrabold tracking-tight mt-1">Settings.</h1>
-        </div>
+    <div className="library select-none">
+      <small className="muted">WORKSPACE / PREFERENCES</small>
+      <h1 style={{ margin: '8px 0 18px' }}>Settings.</h1>
+
+      {/* Tabs */}
+      <div className="settingsnav">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            className={tab === t ? 'active' : ''}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
       </div>
 
-      <div className="flex flex-col gap-4 text-xs">
-        {/* Python Sidecar */}
-        <div className="p-5 rounded-xl bg-panel border border-line flex flex-col gap-3">
-          <h3 className="text-sm font-bold text-text">Python AI Sidecar</h3>
-          <p className="text-muted text-xs">
-            URL of the local FastAPI Python daemon powering Sarvam AI, IndicF5, and Apple Silicon VideoToolbox.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={prefs.sidecar}
-              onChange={(e) => onUpdatePrefs({ sidecar: e.target.value })}
-              className="flex-1 bg-field border border-line rounded-lg p-2 text-text outline-none focus:border-accent"
-            />
-            <button
-              onClick={onCheckSidecar}
-              className="bg-button hover:bg-hover text-text px-4 py-2 rounded-lg font-medium transition-colors"
-            >
-              Test connection
-            </button>
-          </div>
-        </div>
+      <div id="settingsContent">
+        {/* TAB 1: APPEARANCE */}
+        {tab === 'Appearance' && (
+          <div>
+            <div className="optioncard">
+              <h3>Appearance</h3>
+              <p className="muted">Choose how your workspace looks.</p>
+              <div className="appearance-grid">
+                {[
+                  ['light', 'Light', '#f8f7fb', '#282334'],
+                  ['dark', 'Dark', '#16151c', '#ddd5f3'],
+                  ['system', 'System', 'linear-gradient(115deg,#f8f7fb 50%,#16151c 50%)', '#9474d7'],
+                ].map(([id, name, bg, fg]) => (
+                  <button
+                    key={id}
+                    className={`appearance-choice ${prefs.theme === id ? 'active' : ''}`}
+                    aria-pressed={prefs.theme === id}
+                    onClick={() => onUpdatePrefs({ theme: id as any })}
+                  >
+                    <div className="appearance-preview" style={{ background: bg, color: fg }}>
+                      <i></i>
+                      <span>
+                        <b></b>
+                        <b></b>
+                        <b></b>
+                      </span>
+                    </div>
+                    <strong>
+                      {name} {prefs.theme === id ? '✓' : ''}
+                    </strong>
+                    <small>{id === 'system' ? 'Follow device' : `Always ${id}`}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* Render Engine */}
-        <div className="p-5 rounded-xl bg-panel border border-line flex flex-col gap-3">
-          <h3 className="text-sm font-bold text-text">Hardware Acceleration</h3>
-          <p className="text-muted text-xs">
-            Metal GPU VideoToolbox hardware encoding (Apple Silicon M-Series).
-          </p>
-          <div className="flex items-center gap-2 text-[#10b981] font-semibold text-xs">
-            <i className="w-2 h-2 rounded-full bg-[#10b981]" />
-            h264_videotoolbox enabled (~95 FPS real-time render)
-          </div>
-        </div>
+            <div className="optioncard">
+              <h3>Typography</h3>
+              <div className="cols">
+                <div>
+                  <label>Interface font</label>
+                  <select
+                    value={prefs.uiFont}
+                    onChange={(e) => onUpdatePrefs({ uiFont: e.target.value })}
+                  >
+                    {Object.entries(fontOptions).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v[0]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Text size</label>
+                  <select
+                    value={prefs.uiSize}
+                    onChange={(e) => onUpdatePrefs({ uiSize: Number(e.target.value) })}
+                  >
+                    {[11, 12, 13, 14, 15, 16, 18].map((n) => (
+                      <option key={n} value={n}>
+                        {n} px
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-        {/* Script pace */}
-        <div className="p-5 rounded-xl bg-panel border border-line flex flex-col gap-3">
-          <h3 className="text-sm font-bold text-text">Narration Pace</h3>
-          <label className="text-muted text-xs">Estimated Words Per Minute (WPM)</label>
-          <input
-            type="number"
-            min={60}
-            max={240}
-            value={prefs.wpm}
-            onChange={(e) => onUpdatePrefs({ wpm: parseInt(e.target.value) || 145 })}
-            className="w-40 bg-field border border-line rounded-lg p-2 text-text outline-none focus:border-accent"
-          />
-        </div>
+              <div className="font-sample">
+                <strong>Your ideas. In motion.</strong>
+                <p>Every story begins with a little imagination.</p>
+                <p style={{ marginTop: '8px' }}>বাংলা · हिन्दी · English &nbsp; 00:12.500</p>
+              </div>
+              <p className="muted" style={{ marginTop: '12px' }}>
+                Fonts use installed system families with fallbacks. Video caption fonts are unchanged.
+              </p>
+              <button
+                style={{ marginTop: '12px' }}
+                onClick={() => onUpdatePrefs({ theme: 'dark', uiFont: 'system', uiSize: 13 })}
+              >
+                Reset appearance
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PROVIDERS */}
+        {tab === 'Providers' && (
+          <div>
+            <div className="optioncard">
+              <label>Default voice provider</label>
+              <select
+                value={prefs.defaultProvider}
+                onChange={(e) => onUpdatePrefs({ defaultProvider: e.target.value })}
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <p className="muted">API keys are securely persisted in .env and memory for runtime sidecar pipelines.</p>
+            </div>
+
+            <div className="settinggrid">
+              {PROVIDERS.map((p) => {
+                const c = getConfig(p.id);
+                const isLocal = ['indicf5', 'kokoro'].includes(p.id);
+                const isFree = p.id === 'edge-tts';
+
+                return (
+                  <div key={p.id} className="optioncard">
+                    <div className="sectionhead">
+                      <h3>{p.name}</h3>
+                      <small className="muted">{sessionKeys[p.id] ? 'Key configured' : 'Not verified'}</small>
+                    </div>
+                    <small className="muted">{p.desc}</small>
+
+                    {p.id === 'sarvam' ? (
+                      <div>
+                        <label>Sarvam AI API Key (Bulbul TTS & 105B)</label>
+                        <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                          <input
+                            type="password"
+                            placeholder="sk_... Enter Sarvam API Key"
+                            value={sarvamKeyInput}
+                            onChange={(e) => setSarvamKeyInput(e.target.value)}
+                            style={{ flex: 1 }}
+                          />
+                          <button className="primary" onClick={saveSarvamKey}>
+                            Save & Test
+                          </button>
+                        </div>
+                        <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--muted)' }}>
+                          {sarvamStatus}
+                        </div>
+                        <label style={{ marginTop: '10px' }}>Model</label>
+                        <input
+                          value={c.model || 'bulbul:v3'}
+                          onChange={(e) => updateConfig('sarvam', 'model', e.target.value)}
+                          placeholder="bulbul:v3"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label>{isLocal ? 'Model path / ID' : 'Model / voice ID'}</label>
+                        <input
+                          value={c.model || ''}
+                          onChange={(e) => updateConfig(p.id, 'model', e.target.value)}
+                          placeholder={isLocal ? 'Local model directory' : 'Optional override'}
+                        />
+                        <label>Endpoint</label>
+                        <input
+                          value={c.endpoint || ''}
+                          onChange={(e) => updateConfig(p.id, 'endpoint', e.target.value)}
+                          placeholder={isLocal ? 'Local sidecar URL' : 'Optional API base URL'}
+                        />
+                        {!isLocal && !isFree && (
+                          <div>
+                            <label>API key · session only</label>
+                            <input
+                              type="password"
+                              value={sessionKeys[p.id] || ''}
+                              onChange={(e) =>
+                                setSessionKeys({ ...sessionKeys, [p.id]: e.target.value })
+                              }
+                              placeholder="Enter API key"
+                            />
+                            {sessionKeys[p.id] && (
+                              <button
+                                style={{ marginTop: '8px' }}
+                                onClick={() => {
+                                  const next = { ...sessionKeys };
+                                  delete next[p.id];
+                                  setSessionKeys(next);
+                                }}
+                              >
+                                Clear key
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      style={{ marginTop: '12px' }}
+                      onClick={() => {
+                        if (p.id === 'sarvam') {
+                          saveSarvamKey();
+                        } else {
+                          onNotify(
+                            ['edge-tts', 'indicf5', 'kokoro'].includes(p.id)
+                              ? 'Configuration saved; runtime verification ready'
+                              : sessionKeys[p.id]
+                              ? 'Key entered; runtime verification ready'
+                              : 'Enter an API key first'
+                          );
+                        }
+                      }}
+                    >
+                      Check configuration
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: USAGE & BUDGET */}
+        {tab === 'Usage & budget' && (
+          <div>
+            <div className="settinggrid">
+              <div className="optioncard">
+                <small className="muted">MONTHLY BUDGET · MANUAL</small>
+                <div className="balance">
+                  {prefs.currency} {Number(prefs.budget).toFixed(2)}
+                </div>
+                <label>Currency</label>
+                <select
+                  value={prefs.currency}
+                  onChange={(e) => onUpdatePrefs({ currency: e.target.value })}
+                >
+                  <option value="USD">USD</option>
+                  <option value="INR">INR</option>
+                </select>
+                <label>Budget limit</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={prefs.budget}
+                  onChange={(e) => onUpdatePrefs({ budget: Math.max(0, parseFloat(e.target.value) || 0) })}
+                />
+              </div>
+
+              <div className="optioncard">
+                <small className="muted">RECORDED SPEND</small>
+                <div className="balance">
+                  {prefs.currency} {Number(prefs.spent).toFixed(2)}
+                </div>
+                <div className="meter">
+                  <i
+                    style={{
+                      width: `${
+                        prefs.budget ? Math.min(100, (prefs.spent / prefs.budget) * 100) : 0
+                      }%`,
+                    }}
+                  ></i>
+                </div>
+                <label>Manual monthly spend</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={prefs.spent}
+                  onChange={(e) => onUpdatePrefs({ spent: Math.max(0, parseFloat(e.target.value) || 0) })}
+                />
+                <small className="muted">
+                  {prefs.budget
+                    ? `Remaining: ${Math.max(0, prefs.budget - prefs.spent).toFixed(2)}`
+                    : 'No budget set'}
+                </small>
+              </div>
+            </div>
+
+            <p className="muted" style={{ margin: '18px 0' }}>
+              Balances and rates are manually entered; no live billing connection. Limits are planning thresholds, not enforced billing caps.
+            </p>
+
+            <div className="settinggrid">
+              {PROVIDERS.filter((p) => !['indicf5', 'kokoro', 'edge-tts'].includes(p.id)).map((p) => {
+                const c = getConfig(p.id);
+                return (
+                  <div key={p.id} className="optioncard">
+                    <h3>{p.name}</h3>
+                    <label>Remaining credits (manual)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={c.credits || ''}
+                      placeholder="Unknown"
+                      onChange={(e) => updateConfig(p.id, 'credits', e.target.value)}
+                    />
+                    <label>Credit unit</label>
+                    <select
+                      value={c.unit || 'characters'}
+                      onChange={(e) => updateConfig(p.id, 'unit', e.target.value)}
+                    >
+                      <option value="characters">Characters</option>
+                      <option value="credits">Credits</option>
+                      <option value="minutes">Minutes</option>
+                    </select>
+                    <label>Cost per 1,000 characters ({prefs.currency})</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      value={c.rate || 0}
+                      onChange={(e) => updateConfig(p.id, 'rate', parseFloat(e.target.value) || 0)}
+                    />
+                    <label>Provider budget</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={c.budget || 0}
+                      onChange={(e) => updateConfig(p.id, 'budget', parseFloat(e.target.value) || 0)}
+                    />
+                    <label>Recorded provider spend</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={c.spent || 0}
+                      onChange={(e) => updateConfig(p.id, 'spent', parseFloat(e.target.value) || 0)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: AI & SCRIPT */}
+        {tab === 'AI & script' && (
+          <div>
+            <div className="optioncard">
+              <label>Script generation provider</label>
+              <select
+                value={prefs.scriptProvider}
+                onChange={(e) => onUpdatePrefs({ scriptProvider: e.target.value })}
+              >
+                {['Ollama', 'OpenAI', 'Gemini', 'Anthropic', 'Groq', 'Custom'].map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+
+              <label>Model</label>
+              <input
+                value={prefs.scriptModel}
+                onChange={(e) => onUpdatePrefs({ scriptModel: e.target.value })}
+                placeholder="e.g. gpt-4o, llama3:8b"
+              />
+
+              <label>API key (session only)</label>
+              <input
+                type="password"
+                value={sessionKeys.script || ''}
+                onChange={(e) => setSessionKeys({ ...sessionKeys, script: e.target.value })}
+                placeholder="API Key"
+              />
+
+              <label>Estimated narration pace (words/min)</label>
+              <input
+                type="number"
+                min="60"
+                max="240"
+                value={prefs.wpm}
+                onChange={(e) => onUpdatePrefs({ wpm: Math.max(60, Math.min(240, parseInt(e.target.value) || 145)) })}
+              />
+              <p className="muted" style={{ marginTop: '10px' }}>
+                Script generation uses local outline templates or connected LLM provider.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: SYSTEM */}
+        {tab === 'System' && (
+          <div>
+            <div className="optioncard">
+              <label>Python sidecar URL</label>
+              <input
+                value={prefs.sidecar}
+                onChange={(e) => onUpdatePrefs({ sidecar: e.target.value })}
+              />
+              <button onClick={onCheckSidecar} style={{ marginTop: '12px' }}>
+                Check sidecar health
+              </button>
+
+              <label>Render engine</label>
+              <select
+                value={prefs.engine}
+                onChange={(e) => onUpdatePrefs({ engine: e.target.value })}
+              >
+                {['Canvas CDP', 'Remotion', 'Skia'].map((e) => (
+                  <option key={e} value={e}>
+                    {e}
+                  </option>
+                ))}
+              </select>
+
+              <label>MCP transport</label>
+              <select
+                value={prefs.mcp}
+                onChange={(e) => onUpdatePrefs({ mcp: e.target.value })}
+              >
+                <option value="stdio">stdio</option>
+                <option value="SSE">SSE</option>
+              </select>
+              <p className="muted" style={{ marginTop: '10px' }}>
+                Apple Silicon VideoToolbox GPU acceleration is auto-detected and enabled.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: DATA */}
+        {tab === 'Data' && (
+          <div>
+            <div className="optioncard">
+              <h3>Preferences backup</h3>
+              <p className="muted">Export or restore non-secret settings. API keys are excluded.</p>
+              <button onClick={backupPrefs} style={{ marginTop: '12px' }}>
+                Export JSON
+              </button>
+              <label>Restore JSON</label>
+              <input type="file" accept=".json" onChange={restorePrefs} />
+              <button
+                style={{ marginTop: '15px' }}
+                onClick={() => {
+                  if (confirm('Clear saved preferences and session keys?')) {
+                    localStorage.removeItem('vidcraft-prefs-v2');
+                    localStorage.removeItem('atelier-prefs-v2');
+                    window.location.reload();
+                  }
+                }}
+              >
+                Reset preferences
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

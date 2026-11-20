@@ -43,7 +43,7 @@ export interface VoiceProviderConfig {
 }
 
 export interface Preferences {
-  theme: 'dark' | 'light';
+  theme: 'dark' | 'light' | 'system';
   uiFont: string;
   uiSize: number;
   defaultProvider: string;

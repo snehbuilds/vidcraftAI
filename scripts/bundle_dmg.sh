@@ -76,14 +76,10 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
 EOF
 
 # 6. Copy Studio Resources and Assets into Bundle
-echo "📂 Bundling VidCraft React UI, icon, templates, tools, and Stickman Studio into Resources..."
+echo "📂 Bundling VidCraft UI, icon, templates, tools, and Stickman Studio into Resources..."
 mkdir -p "$RESOURCES/frontend" "$RESOURCES/templates" "$RESOURCES/tools" "$RESOURCES/services" "$RESOURCES/assets" "$RESOURCES/Stickman-Studio"
 
-if [ -d "$ROOT/frontend/dist" ]; then
-  cp -r "$ROOT/frontend/dist/"* "$RESOURCES/frontend/"
-else
-  cp -r "$ROOT/frontend/"* "$RESOURCES/frontend/"
-fi
+cp -r "$ROOT/frontend/dist/"* "$RESOURCES/frontend/"
 cp -r "$ROOT/templates/"* "$RESOURCES/templates/"
 cp -r "$ROOT/tools/"* "$RESOURCES/tools/"
 cp -r "$ROOT/services/"* "$RESOURCES/services/"

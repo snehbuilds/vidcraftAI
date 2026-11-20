@@ -230,42 +230,40 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   };
 
   return (
-    <div className="editor flex flex-col h-full overflow-hidden">
-      <div className="flex flex-1 min-h-0">
-        <StudioStoryboard
-          cues={project.cues}
-          selectedCueIdx={selectedCueIdx}
-          onSelectCue={handleSelectCue}
-          onAddScene={handleAddScene}
-          onOpenScriptModal={onOpenScriptModal}
-        />
+    <div className="editor">
+      <StudioStoryboard
+        cues={project.cues}
+        selectedCueIdx={selectedCueIdx}
+        onSelectCue={handleSelectCue}
+        onAddScene={handleAddScene}
+        onOpenScriptModal={onOpenScriptModal}
+      />
 
-        <StudioStage
-          project={project}
-          currentCue={currentCue}
-          currentTime={currentTime}
-          duration={duration}
-          isPlaying={isPlaying}
-          onTogglePlay={handleTogglePlay}
-          onPrevScene={() => handleSelectCue(Math.max(0, selectedCueIdx - 1))}
-          onNextScene={() => handleSelectCue(Math.min(project.cues.length - 1, selectedCueIdx + 1))}
-          onUpdateProject={onUpdateProject}
-        />
+      <StudioStage
+        project={project}
+        currentCue={currentCue}
+        currentTime={currentTime}
+        duration={duration}
+        isPlaying={isPlaying}
+        onTogglePlay={handleTogglePlay}
+        onPrevScene={() => handleSelectCue(Math.max(0, selectedCueIdx - 1))}
+        onNextScene={() => handleSelectCue(Math.min(project.cues.length - 1, selectedCueIdx + 1))}
+        onUpdateProject={onUpdateProject}
+      />
 
-        <StudioInspector
-          project={project}
-          selectedCueIdx={selectedCueIdx}
-          tab={tab}
-          onTabChange={setTab}
-          onUpdateProject={onUpdateProject}
-          onUpdateCue={handleUpdateCue}
-          onGenerateVoice={handleGenerateVoice}
-          onRenderVideo={handleRenderVideo}
-          onOpenScriptModal={onOpenScriptModal}
-          isRenderingVideo={isRenderingVideo}
-          isGeneratingAudio={isGeneratingAudio}
-        />
-      </div>
+      <StudioInspector
+        project={project}
+        selectedCueIdx={selectedCueIdx}
+        tab={tab}
+        onTabChange={setTab}
+        onUpdateProject={onUpdateProject}
+        onUpdateCue={handleUpdateCue}
+        onGenerateVoice={handleGenerateVoice}
+        onRenderVideo={handleRenderVideo}
+        onOpenScriptModal={onOpenScriptModal}
+        isRenderingVideo={isRenderingVideo}
+        isGeneratingAudio={isGeneratingAudio}
+      />
 
       <StudioTimeline
         cues={project.cues}
