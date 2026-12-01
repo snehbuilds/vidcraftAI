@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Project, Cue, StyleOption } from '../types';
 import { STYLES, PROVIDERS, VOICES } from '../constants';
-import { Play, RotateCcw, Download, ExternalLink, Sparkles, Sliders } from 'lucide-react';
+import { Play, RotateCcw, Download, ExternalLink, Sparkles, Sliders, Image as ImageIcon, Trash2, CheckCircle2 } from 'lucide-react';
 
 interface StudioInspectorProps {
   project: Project;
@@ -15,6 +15,8 @@ interface StudioInspectorProps {
   onOpenScriptModal: () => void;
   isRenderingVideo: boolean;
   isGeneratingAudio: boolean;
+  sidecarUrl?: string;
+  onNotify?: (msg: string) => void;
 }
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
@@ -29,6 +31,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenScriptModal,
   isRenderingVideo,
   isGeneratingAudio,
+  sidecarUrl = 'http://localhost:8765',
+  onNotify,
 }) => {
   const currentCue = project.cues[selectedCueIdx] || project.cues[0];
   const tabs = ['Visual', 'Voice', 'Video/Audio', 'Script'] as const;
@@ -36,6 +40,51 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const currentDuration = project.cues.at(-1)?.end || 0;
   const hasAudio = !!project.audioUrl;
   const hasVideo = !!project.lastRenderUrl;
+
+  const [aiPrompt, setAiPrompt] = useState<string>('');
+  const [isGeneratingAiBg, setIsGeneratingAiBg] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (currentCue) {
+      setAiPrompt(currentCue.text ? `${currentCue.title || ''}: ${currentCue.text}`.trim() : '');
+    }
+  }, [selectedCueIdx, currentCue?.text, currentCue?.title]);
+
+  const handleGenerateAiScene = async () => {
+    const promptText = (aiPrompt || currentCue?.text || 'Cinematic peaceful background scene').trim();
+    if (!promptText) {
+      onNotify?.('Please enter a prompt for the AI scene background.');
+      return;
+    }
+    setIsGeneratingAiBg(true);
+    onNotify?.(`Generating AI scene with Flux (${project.aspect || '9:16'})...`);
+    try {
+      const endpoint = `${sidecarUrl.replace(/\/$/, '')}/ai/generate-scene`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: promptText,
+          aspect: project.aspect || '9:16',
+          style_hint: 'warm detailed cinematic illustration, atmospheric lighting, vertical 9:16 background scenery, clean empty room without people',
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Server returned ${res.status}`);
+      }
+      const data = await res.json();
+      if (data.stream_url) {
+        onUpdateCue(selectedCueIdx, { ai_bg: data.stream_url });
+        onNotify?.('✨ AI background scene generated successfully!');
+      }
+    } catch (e: any) {
+      console.error(e);
+      onNotify?.(`AI scene generation failed: ${e.message}`);
+    } finally {
+      setIsGeneratingAiBg(false);
+    }
+  };
 
   return (
     <aside className="right w-[285px] bg-panel border-l border-line p-4 overflow-y-auto flex flex-col gap-4 select-none">
@@ -63,33 +112,194 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
       {/* TAB CONTENT: VISUAL */}
       {tab === 'Visual' && (
-        <div className="flex flex-col gap-3">
-          <label className="text-[12px] text-muted font-medium">Style presets</label>
-          <div className="grid grid-cols-2 gap-2">
-            {STYLES.map((st) => {
-              const isSelected = project.style === st.id;
-              return (
-                <button
-                  key={st.id}
-                  onClick={() => onUpdateProject({ style: st.id })}
-                  className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all ${
-                    isSelected
-                      ? 'border-accent bg-selected text-text ring-1 ring-accent'
-                      : 'border-line bg-field hover:bg-hover text-muted hover:text-text'
-                  }`}
-                >
-                  <span className="text-xl">{st.icon}</span>
-                  <span className="text-[11px] font-semibold truncate">{st.name}</span>
-                </button>
-              );
-            })}
+        <div className="flex flex-col gap-4">
+          {project.torqueSource && (
+            <div className="p-3 rounded-lg border border-accent/40 bg-selected text-[11px] text-text leading-relaxed">
+              TorqueTalk {project.torqueSource.kind} template. Its vehicle images, cards, and motion are rendered by the original Remotion project. Edit narration in Script, then render to update the video.
+            </div>
+          )}
+          {!project.torqueSource && <>
+          <div>
+            <label className="text-[12px] text-muted font-medium block mb-2">Style presets</label>
+            <div className="grid grid-cols-2 gap-2">
+              {STYLES.map((st) => {
+                const isSelected = project.style === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    onClick={() => onUpdateProject({ style: st.id })}
+                    className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all ${
+                      isSelected
+                        ? 'border-accent bg-selected text-text ring-1 ring-accent'
+                        : 'border-line bg-field hover:bg-hover text-muted hover:text-text'
+                    }`}
+                  >
+                    <span className="text-xl">{st.icon}</span>
+                    <span className="text-[11px] font-semibold truncate">{st.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {/* SCENE ENVIRONMENT & AI BACKGROUND CARD */}
+          {!project.torqueSource && <div className="p-3.5 rounded-xl bg-field border border-line flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[12px] font-bold flex items-center gap-1.5">
+                🏞️ Scene {selectedCueIdx + 1} Environment
+              </strong>
+              {currentCue?.ai_bg ? (
+                <span className="text-[10px] text-accent font-semibold px-1.5 py-0.5 rounded bg-selected border border-accent/40 flex items-center gap-1">
+                  <Sparkles className="w-2.5 h-2.5" /> AI Scene
+                </span>
+              ) : (
+                <span className="text-[10px] text-muted font-medium">Vector Scene</span>
+              )}
+            </div>
+
+            {/* Modular Vector Environment Preset */}
+            <div>
+              <label className="text-muted block mb-1 text-[11px]">Vector Scene Environment</label>
+              <select
+                value={currentCue?.environment || 'auto'}
+                onChange={(e) => onUpdateCue(selectedCueIdx, { environment: e.target.value })}
+                className="bg-panel border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px]"
+              >
+                <option value="auto">✨ Auto (Smart Context Match)</option>
+                <option value="living_room">🛋️ Living Room (Cozy Interior)</option>
+                <option value="night_window">🌙 Night Window (Moonlight Room)</option>
+                <option value="office">💼 Office Desk (Computer & Shelves)</option>
+                <option value="street">🏙️ City Street (Buildings & Sidewalk)</option>
+                <option value="rainy_bank">🌧️ Rainy Memory (Cobblestone Street)</option>
+                <option value="morning">🌅 Morning Sunrise (Golden Horizon)</option>
+                <option value="cafe_chai">☕ Chai Stall (Warm Cafe Corner)</option>
+              </select>
+            </div>
+
+            {/* AI Background Generator */}
+            <div className="pt-2 border-t border-line/60 flex flex-col gap-2">
+              <label className="text-muted block text-[11px] font-medium flex items-center justify-between">
+                <span>✨ AI Scene Background (Flux)</span>
+                {currentCue?.ai_bg && (
+                  <span className="text-[#10b981] text-[10px] flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> Active
+                  </span>
+                )}
+              </label>
+
+              {currentCue?.ai_bg ? (
+                <div className="flex flex-col gap-2">
+                  <div className="relative rounded-lg overflow-hidden border border-line bg-black/60 aspect-[9/16] max-h-36 group">
+                    <img
+                      src={currentCue.ai_bg}
+                      alt="AI Scene"
+                      className="w-full h-full object-cover block"
+                    />
+                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateCue(selectedCueIdx, { ai_bg: undefined })}
+                        className="bg-red-500/90 hover:bg-red-600 text-white text-[11px] font-bold py-1 px-2.5 rounded shadow flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" /> Remove
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiScene}
+                      disabled={isGeneratingAiBg}
+                      className="flex-1 bg-button hover:bg-hover text-accent font-semibold py-1.5 px-2 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Re-generate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateCue(selectedCueIdx, { ai_bg: undefined })}
+                      className="bg-button hover:bg-hover text-muted hover:text-red-400 py-1.5 px-2.5 rounded-lg text-[11px] transition-colors"
+                      title="Remove AI Background"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <textarea
+                    rows={2}
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="Describe scene scenery (e.g. cozy room with rainy window)..."
+                    className="bg-panel border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px] resize-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiScene}
+                    disabled={isGeneratingAiBg}
+                    className="bg-accent hover:bg-accent-hover text-on-accent font-bold py-2 px-3 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {isGeneratingAiBg ? 'Generating with Flux AI...' : 'Generate AI Scene (9:16)'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>}
+          </>}
+
+          {/* BRANDING & SERIES BADGES (OPTIONAL) */}
+          {!project.torqueSource && <div className="p-3.5 rounded-xl bg-field border border-line flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[12px] font-bold flex items-center gap-1.5">
+                🏷️ Badges & Branding (Optional)
+              </strong>
+            </div>
+
+            <div>
+              <label className="text-muted block mb-1 text-[11px]">
+                Top Watermark Pill (Page / Channel)
+              </label>
+              <input
+                type="text"
+                value={project.pageName || ''}
+                onChange={(e) => onUpdateProject({ pageName: e.target.value })}
+                placeholder="e.g. sus.lessons, mychannel (leave empty for none)"
+                className="bg-panel border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px]"
+              />
+            </div>
+
+            <div>
+              <label className="text-muted block mb-1 text-[11px]">
+                Bottom Series Tracker (Challenge / Series Pill)
+              </label>
+              <input
+                type="text"
+                value={project.seriesTracker || ''}
+                onChange={(e) => onUpdateProject({ seriesTracker: e.target.value })}
+                placeholder="e.g. ৩০ দিনে ৩০টা বই • দিন ১/৩০ (leave empty for none)"
+                className="bg-panel border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px]"
+              />
+            </div>
+          </div>}
         </div>
       )}
 
       {/* TAB CONTENT: VOICE */}
       {tab === 'Voice' && (
         <div className="flex flex-col gap-3 text-[12px]">
+          {project.torqueSource ? <>
+            <p className="text-muted leading-relaxed">TorqueTalk generates one Hindi voice clip per scene when the script or voice changes. Edge TTS uses no API credits.</p>
+            <label className="text-muted">Voice provider
+              <select value={project.provider} onChange={(e) => onUpdateProject({ provider: e.target.value, voice: e.target.value === 'edge-tts' ? 'hi-IN-MadhurNeural' : '' })} className="mt-1 bg-field border border-line rounded-lg p-2 w-full text-text">
+                <option value="edge-tts">Edge TTS</option><option value="sarvam">Sarvam AI</option><option value="elevenlabs">ElevenLabs</option>
+              </select>
+            </label>
+            <label className="text-muted">Voice ID
+              <input value={project.voice} onChange={(e) => onUpdateProject({ voice: e.target.value })} placeholder={project.provider === 'edge-tts' ? 'hi-IN-MadhurNeural' : 'Provider voice ID'} className="mt-1 bg-field border border-line rounded-lg p-2 w-full text-text" />
+            </label>
+            <button onClick={onRenderVideo} disabled={isRenderingVideo} className="bg-accent text-on-accent font-bold py-2 rounded-lg disabled:opacity-50">{isRenderingVideo ? 'Rendering...' : 'Apply voice and render video'}</button>
+          </> : <>
           <div>
             <label className="text-muted block mb-1">Language</label>
             <select
@@ -164,6 +374,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <Play className="w-3.5 h-3.5" />
             {isGeneratingAudio ? 'Generating speech...' : 'Generate voice'}
           </button>
+          </>}
         </div>
       )}
 
@@ -171,7 +382,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
       {tab === 'Video/Audio' && (
         <div className="flex flex-col gap-4 text-[12px]">
           {/* AUDIO SECTION */}
-          <div className="p-3.5 rounded-xl bg-field border border-line flex flex-col gap-2.5">
+          {!project.torqueSource && <div className="p-3.5 rounded-xl bg-field border border-line flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <strong className="text-[12px] font-bold flex items-center gap-1.5">
                 ⌁ Speech & Audio
@@ -222,7 +433,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 </button>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* VIDEO SECTION */}
           <div className="p-3.5 rounded-xl bg-field border border-line flex flex-col gap-2.5">
@@ -335,11 +546,29 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           <div>
             <label className="text-muted block mb-1">Narration</label>
             <textarea
-              rows={5}
+              rows={4}
               value={currentCue.text}
               onChange={(e) => onUpdateCue(selectedCueIdx, { text: e.target.value })}
               className="bg-field border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent leading-relaxed resize-y"
             />
+          </div>
+
+          <div>
+            <label className="text-muted block mb-1">Scene Environment</label>
+            <select
+              value={currentCue.environment || 'auto'}
+              onChange={(e) => onUpdateCue(selectedCueIdx, { environment: e.target.value })}
+              className="bg-field border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px]"
+            >
+              <option value="auto">✨ Auto (Smart Context Match)</option>
+              <option value="living_room">🛋️ Living Room (Cozy Interior)</option>
+              <option value="night_window">🌙 Night Window (Moonlight Room)</option>
+              <option value="office">💼 Office Desk (Computer & Shelves)</option>
+              <option value="street">🏙️ City Street (Buildings & Sidewalk)</option>
+              <option value="rainy_bank">🌧️ Rainy Memory (Cobblestone Street)</option>
+              <option value="morning">🌅 Morning Sunrise (Golden Horizon)</option>
+              <option value="cafe_chai">☕ Chai Stall (Warm Cafe Corner)</option>
+            </select>
           </div>
 
           <div>
@@ -370,6 +599,32 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </button>
         </div>
       )}
+
+      {/* Persistent Quick-Action Footer */}
+      <div className="mt-auto pt-3 border-t border-line/60 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={onRenderVideo}
+          disabled={isRenderingVideo}
+          className="primary bg-accent hover:bg-accent-hover text-on-accent font-bold py-2.5 px-3 rounded-lg text-xs flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50"
+        >
+          <Sparkles className="w-4 h-4" />
+          {isRenderingVideo
+            ? 'Rendering VideoToolbox GPU...'
+            : project.lastRenderUrl
+            ? '🎬 Re-render Video'
+            : '🎬 Generate Video'}
+        </button>
+        {project.lastRenderUrl && (
+          <a
+            href={project.lastRenderUrl}
+            download={project.lastRenderFilename || 'video.mp4'}
+            className="bg-button hover:bg-hover text-text text-center font-medium py-1.5 px-2 rounded-lg text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" /> Download {project.lastRenderFilename || 'video.mp4'}
+          </a>
+        )}
+      </div>
     </aside>
   );
 };

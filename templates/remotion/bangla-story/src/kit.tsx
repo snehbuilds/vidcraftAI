@@ -2,8 +2,10 @@ import React from 'react';
 import { interpolate, spring, useCurrentFrame } from 'remotion';
 import { C, FPS, SPRING, T, bn, clamp } from './theme';
 import { Stage } from './chrome';
-import { Person, Mini, Bubble, PersonP } from './figures';
+import { Person, Mini, Bubble, PersonP, Laptop, DialogueBubble, PhoneNotification, FeeReceipt, BookCoverCard } from './figures';
 import { RMS, SPEAK } from './data';
+
+export { Laptop, DialogueBubble, PhoneNotification, FeeReceipt, BookCoverCard };
 
 /** mouth opens only while `who` is inside a speaking window AND the voice is loud at this frame */
 export const mouthOpen = (who: string, t: number) => {
@@ -19,6 +21,20 @@ export const TANVIR = { skin: '#9A6238', ear: '#8A5530', shirt: '#6E96BB', pants
 export const SHUVO = { skin: '#A86D40', ear: '#97603A', shirt: '#D9A93A', pants: '#3a4660', hair: '#1b140f' };
 export const CHACHA: Partial<PersonP> = { skin: '#8E5B34', ear: '#7d4d2b', shirt: '#EFE3C8', pants: '#444', hair: '#8d8d8d', lungi: '#8f98a0', glasses: true, mustache: '#8d8d8d', long: true };
 export const FATHER = { skin: '#946037', ear: '#84552f', shirt: '#9DBBD6', pants: '#2b2f3f', hair: '#9a9a9a', glasses: true };
+
+// Bangladeshi & Indian Family Presets (sus.lessons style)
+export const MOTHER: Partial<PersonP> = {
+  skin: '#A26B42', ear: '#915C34', shirt: '#EFEAE1', saree: '#F5E6CC', pallu: '#C8451E',
+  pants: '#F5E6CC', hair: '#7D7D7D', hairStyle: 'bun', bindi: true, earrings: true
+};
+export const SISTER: Partial<PersonP> = {
+  skin: '#A86D40', ear: '#97603A', shirt: '#D94676', saree: '#D94676',
+  pants: '#475569', hair: '#1E1B18', hairStyle: 'long_braid', earrings: true
+};
+export const RANA: Partial<PersonP> = {
+  skin: '#946037', ear: '#84552f', shirt: '#3B82F6', pants: '#1E293B',
+  hair: '#141416', mustache: '#141416'
+};
 
 export const useT = (t0: number) => {
   const f = useCurrentFrame();

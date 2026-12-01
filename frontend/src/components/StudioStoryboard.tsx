@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Cue } from '../types';
 import { Plus, FileText } from 'lucide-react';
 
 interface StudioStoryboardProps {
   cues: Cue[];
+  projectName: string;
+  audioUrl?: string;
   selectedCueIdx: number;
   onSelectCue: (idx: number) => void;
   onAddScene: () => void;
@@ -12,11 +14,14 @@ interface StudioStoryboardProps {
 
 export const StudioStoryboard: React.FC<StudioStoryboardProps> = ({
   cues,
+  projectName,
+  audioUrl,
   selectedCueIdx,
   onSelectCue,
   onAddScene,
   onOpenScriptModal,
 }) => {
+  const [activeTab, setActiveTab] = useState<'Scenes' | 'Media'>('Scenes');
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
@@ -24,24 +29,30 @@ export const StudioStoryboard: React.FC<StudioStoryboardProps> = ({
   };
 
   return (
-    <aside className="left w-[232px] bg-panel border-r border-line p-4 overflow-y-auto flex flex-col justify-between select-none">
+    <aside className="left studio-library bg-panel border-r border-line overflow-y-auto flex flex-col justify-between select-none">
       <div className="flex flex-col gap-3">
-        <div className="sectionhead flex items-center justify-between">
-          <h3 className="text-[14px] font-bold">Storyboard</h3>
-          <small className="text-muted text-[11px] font-medium">{cues.length} scenes</small>
+        <div className="studio-library-head">
+          <span className="studio-library-kicker">PROJECT LIBRARY</span>
+          <h3 title={projectName}>{projectName}</h3>
+        </div>
+        <div className="studio-library-tabs" role="tablist" aria-label="Project library">
+          {(['Scenes', 'Media'] as const).map((item) => (
+            <button key={item} type="button" role="tab" aria-selected={activeTab === item}
+              className={activeTab === item ? 'active' : ''} onClick={() => setActiveTab(item)}>{item}</button>
+          ))}
         </div>
 
-        {/* Scene List */}
-        <div className="scenelist flex flex-col gap-1.5">
+        {activeTab === 'Scenes' ? <div className="scenelist flex flex-col gap-1.5">
           {cues.map((c, i) => {
             const isSelected = i === selectedCueIdx;
             return (
-              <div
+              <button type="button"
                 key={i}
                 onClick={() => onSelectCue(i)}
+                aria-current={isSelected ? 'true' : undefined}
                 className={`scene flex items-center gap-2.5 p-2 rounded-lg cursor-pointer transition-all border ${
                   isSelected
-                    ? 'border-accent bg-selected text-text ring-1 ring-accent font-medium'
+                    ? 'border-accent bg-selected text-text font-medium'
                     : 'border-transparent hover:bg-hover text-muted hover:text-text'
                 }`}
               >
@@ -56,10 +67,17 @@ export const StudioStoryboard: React.FC<StudioStoryboardProps> = ({
                     {formatTime(c.start)} – {formatTime(c.end)}
                   </small>
                 </div>
-              </div>
+              </button>
             );
           })}
-        </div>
+        </div> : <div className="studio-media-list">
+          <div className="studio-media-heading">PROJECT MEDIA <span>{cues.filter((c) => c.ai_bg).length + (audioUrl ? 1 : 0)}</span></div>
+          {audioUrl && <a className="studio-media-item" href={audioUrl} target="_blank" rel="noreferrer"><span className="studio-media-icon">♫</span><span><strong>Voiceover</strong><small>Generated audio · Open</small></span></a>}
+          {cues.map((c, i) => c.ai_bg && <button key={i} type="button" className="studio-media-item" onClick={() => onSelectCue(i)}>
+            <img src={c.ai_bg} alt="" /><span><strong>{c.title || `Scene ${i + 1}`}</strong><small>Scene background · Select</small></span>
+          </button>)}
+          {!audioUrl && !cues.some((c) => c.ai_bg) && <p className="studio-library-empty">Generated voice and scene backgrounds appear here. Add a scene background from the Visual inspector.</p>}
+        </div>}
       </div>
 
       {/* Buttons */}

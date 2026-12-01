@@ -1,6 +1,7 @@
 import { StyleOption, Project } from './types';
 
 export const STYLES: StyleOption[] = [
+  { id: 'torque', name: 'TorqueTalk automotive', icon: '🏍️', color: '#d6a35f' },
   { id: 'stick', name: 'Stick story', icon: '✳', color: '#ff7043' },
   { id: 'tech', name: 'Tech explainer', icon: '⚡', color: '#425c42' },
   { id: 'folk', name: 'Bangla folk', icon: '🎭', color: '#a77c50' },

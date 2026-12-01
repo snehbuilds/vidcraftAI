@@ -1,0 +1,55 @@
+/* Studio-specific editor shell. The existing project, voice, and render logic stays in its React components. */
+body:has(.editor){--bg:#101010;--chrome:#101010;--panel:#181818;--line:#303030;--field:#232323;--button:#262626;--hover:#303030;--selected:#2d2922;--text:#f2f1ee;--muted:#aaa8a3;--accent:#e7ad59;--accent-hover:#f1bd70;--on-accent:#21180b;--stage-center:#292724;--stage-edge:#151515}
+body:has(.editor) .top{background:#111;gap:14px;border-bottom:1px solid #303030}
+body:has(.editor) .top .brand{font-size:15px;letter-spacing:-.02em}
+body:has(.editor) .top>span{font-size:12px;color:#d5d2cd}
+body:has(.editor) .top small{display:none}
+body:has(.editor) .top button{box-shadow:none;border-radius:6px;font-weight:600}
+body:has(.editor) .top button.bg-accent,body:has(.editor) .primary,body:has(.editor) .editor .playbar button.bg-accent{background:#e7ad59!important;color:#21180b!important}
+body:has(.editor) .rail .nav.active{background:#2d2922!important;color:#e7ad59!important}
+body:has(.editor) .editor .text-accent{color:#e7ad59!important}
+body:has(.editor) .editor .bg-selected{background:#2d2922!important}
+body:has(.editor) .editor .border-accent{border-color:#e7ad59!important}
+body:has(.editor) .rail{background:#0d0d0d;border-color:#303030;gap:4px}
+body:has(.editor) .rail .nav{border-radius:8px}
+.editor{grid-template-columns:260px minmax(320px,1fr) 310px;grid-template-rows:minmax(330px,1fr) 225px;background:#111}
+.editor .studio-library{width:auto;min-width:0;padding:0;background:#151515;border-color:#303030}
+.studio-library-head{padding:19px 16px 13px;border-bottom:1px solid #2b2b2b}
+.studio-library-kicker{font-size:10px;letter-spacing:.11em;color:#96938d}
+.studio-library-head h3{font-size:14px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f2f1ee}
+.studio-library-tabs{display:flex;border-bottom:1px solid #303030;padding:0 14px;gap:16px}
+.studio-library-tabs button{background:none;border:0;border-radius:0;color:#a9a7a2;padding:12px 2px 11px;font-size:12px}
+.studio-library-tabs button.active{color:#f4f2ee;border-bottom:2px solid #e7ad59}
+.studio-library .scenelist,.studio-media-list{padding:14px 10px}
+.studio-library .scene{width:100%;text-align:left;border-radius:7px;margin:0 0 5px;padding:8px;box-shadow:none}
+.studio-library .scene.active{border-color:#67563e;background:#2b271f}
+.studio-library .mini{background:#34312c;border-color:#494139;color:#edbc79}
+.studio-library>div:last-child{padding:12px 14px 16px;border-top:1px solid #303030}
+.studio-library>div:last-child button{border-radius:6px}
+.studio-media-heading{display:flex;justify-content:space-between;margin:2px 6px 11px;font-size:10px;letter-spacing:.09em;color:#999}
+.studio-media-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px;border-radius:7px;background:transparent;border:0;text-align:left;color:#eee;text-decoration:none}
+.studio-media-item:hover{background:#262626}
+.studio-media-item img,.studio-media-icon{width:42px;height:42px;object-fit:cover;border-radius:5px;background:#302d28;display:grid;place-items:center;color:#edbc79;flex:none}
+.studio-media-item strong,.studio-media-item small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+.studio-media-item strong{font-size:12px}.studio-media-item small{font-size:10px;margin-top:3px;color:#a7a49f}
+.studio-library-empty{font-size:12px;line-height:1.5;color:#aaa;padding:12px 6px}
+.editor .stage{background:radial-gradient(ellipse at center,#282724,#161616 64%);min-width:0}
+.editor .stagebar{height:46px;flex:none;background:#181818;border-color:#303030;padding:0 16px}
+.editor .stagebar>div:last-child>button{display:none}
+.editor .viewport{padding:20px;min-height:0}
+.editor .video{border-radius:3px;box-shadow:0 18px 50px #000b;max-height:100%}
+.editor .playbar{height:49px;flex:none;background:#181818;border-color:#303030}
+.editor .right{width:auto;min-width:0;padding:0 16px 20px;background:#191919;border-color:#303030;gap:12px}
+.editor .right>.sectionhead{margin:0 -16px;padding:14px 16px;border-bottom:1px solid #303030}
+.editor .right>.tabs{background:transparent;border:0;border-bottom:1px solid #303030;border-radius:0;padding:0;margin:0 -16px;gap:0}
+.editor .right>.tabs button{border-radius:0;background:transparent;box-shadow:none;font-size:11px;padding:10px 2px}
+.editor .right>.tabs button.text-accent{border-bottom:2px solid #e7ad59}
+.editor .timeline{height:225px;padding:11px 16px;background:#131313;border-color:#303030}
+.editor .timeline .clip{background:#463c31;border-color:#68553e;color:#eee;border-radius:5px}
+.editor .timeline .clip.ring-1{background:#67513a;border-color:#e7ad59}
+.editor .timeline .wave{background:#1e2822}
+.editor .timeline .wave i{background:#8ba98c}
+.editor .timeline .trackarea{min-width:0}
+.editor .timeline .tracklabel{width:100px}
+@media(max-width:1100px){.editor{grid-template-columns:215px minmax(280px,1fr) 260px}.studio-media-item strong,.studio-media-item small{max-width:120px}}
+@media(max-width:750px){.editor{grid-template-columns:1fr 230px;grid-template-rows:minmax(350px,1fr) 225px}.editor .studio-library{display:none}.editor .right{display:flex}.editor .timeline{grid-column:1/-1}.editor .viewport{padding:12px}body:has(.editor) .top .brand{display:none}}

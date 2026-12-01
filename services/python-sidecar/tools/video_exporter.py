@@ -35,6 +35,23 @@ STYLE_THEMES = {
 }
 
 _FONT_CACHE = {}
+_BG_IMAGE_CACHE = {}
+
+def get_bg_image(bg_path: str, target_w: int, target_h: int) -> Optional[Image.Image]:
+    """Load, cache and resize background plate."""
+    if not bg_path or not os.path.exists(bg_path):
+        return None
+    cache_key = (bg_path, target_w, target_h)
+    if cache_key in _BG_IMAGE_CACHE:
+        return _BG_IMAGE_CACHE[cache_key]
+    try:
+        raw = Image.open(bg_path).convert("RGBA")
+        resized = raw.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        _BG_IMAGE_CACHE[cache_key] = resized
+        return resized
+    except Exception as e:
+        print(f"[Video Exporter] Warning: Failed to load background {bg_path}: {e}")
+        return None
 
 def get_font(size: int, is_bold: bool = False):
     """Load appropriate system font for Bengali, Hindi, or Latin text with caching."""
@@ -120,14 +137,38 @@ def render_dynamic_frame(
     img = Image.new("RGBA", (width, height), (*bg_end, 255))
     draw = ImageDraw.Draw(img)
 
-    # 1. Subtle animated gradient background
-    pulse = 0.05 * math.sin(t * 2.5)
-    for y in range(0, height, 4):
-        ratio = min(1.0, max(0.0, (y / float(height)) + pulse))
-        r = int(bg_start[0] * (1.0 - ratio) + bg_end[0] * ratio)
-        g = int(bg_start[1] * (1.0 - ratio) + bg_end[1] * ratio)
-        b = int(bg_start[2] * (1.0 - ratio) + bg_end[2] * ratio)
-        draw.rectangle([(0, y), (width, y + 3)], fill=(r, g, b, 255))
+    # 1. Background (AI Scenic Plate or Procedural Gradient)
+    ai_bg_path = cue.get("ai_bg") or cue.get("bg_image") or ""
+    bg_plate = get_bg_image(ai_bg_path, width, height) if ai_bg_path else None
+
+    if bg_plate:
+        # Ken Burns subtle push-in
+        zoom = 1.0 + 0.04 * scene_progress
+        zw, zh = int(width * zoom), int(height * zoom)
+        zoomed = bg_plate.resize((zw, zh), Image.Resampling.BILINEAR)
+        crop_x = (zw - width) // 2
+        crop_y = (zh - height) // 2
+        cropped = zoomed.crop((crop_x, crop_y, crop_x + width, crop_y + height))
+        img.paste(cropped, (0, 0))
+
+        # Bottom legibility gradient
+        grad_overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        gdraw = ImageDraw.Draw(grad_overlay)
+        g_start = int(height * 0.45)
+        for gy in range(g_start, height, 4):
+            alpha = int(220 * ((gy - g_start) / float(height - g_start)))
+            gdraw.rectangle([(0, gy), (width, gy + 3)], fill=(12, 10, 16, alpha))
+        img = Image.alpha_composite(img, grad_overlay)
+        draw = ImageDraw.Draw(img)
+    else:
+        # Subtle animated gradient background
+        pulse = 0.05 * math.sin(t * 2.5)
+        for y in range(0, height, 4):
+            ratio = min(1.0, max(0.0, (y / float(height)) + pulse))
+            r = int(bg_start[0] * (1.0 - ratio) + bg_end[0] * ratio)
+            g = int(bg_start[1] * (1.0 - ratio) + bg_end[1] * ratio)
+            b = int(bg_start[2] * (1.0 - ratio) + bg_end[2] * ratio)
+            draw.rectangle([(0, y), (width, y + 3)], fill=(r, g, b, 255))
 
     # 2. Tech grid & scanning laser beam
     grid_spacing = int(width * 0.1)
@@ -295,37 +336,134 @@ def export_project_video(
             print(f"[VideoAI Exporter] Could not initialize StickmanRenderer: {e}")
 
     # Determine audio duration if available
-    audio_file = audio_path if (audio_path and os.path.exists(audio_path)) else None
+    audio_file = None
+    if audio_path:
+        p = Path(audio_path)
+        if p.exists() and p.is_file():
+            audio_file = str(p.resolve())
+        else:
+            # Check relative to sidecar cache/audio_renders or audio_output directory
+            candidates = [
+                Path(__file__).resolve().parents[1] / ".cache" / "audio_renders" / p.name,
+                Path(__file__).resolve().parents[1] / "audio_renders" / p.name,
+                Path(__file__).resolve().parents[1] / "audio_output" / p.name,
+            ]
+            for cand in candidates:
+                if cand.exists() and cand.is_file():
+                    audio_file = str(cand.resolve())
+                    break
+
     audio_dur = duration
-    if audio_file and not audio_dur:
+    if audio_file:
         probe = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file],
             capture_output=True, text=True
         )
         if probe.returncode == 0 and probe.stdout.strip():
             try:
-                audio_dur = float(probe.stdout.strip())
+                probe_dur = float(probe.stdout.strip())
+                if probe_dur > 0:
+                    audio_dur = probe_dur
             except ValueError:
                 pass
 
     total_dur = audio_dur or (cues[-1].get("end", 15.0) if cues else 15.0)
+    # Ensure reasonable bounds
+    total_dur = max(1.0, min(total_dur, 600.0))
     if not cues:
         cues = [{"start": 0.0, "end": total_dur, "text": project_name, "title": "Overview"}]
 
     cue_total = cues[-1].get("end", 0.0)
-    if total_dur > 0 and cue_total > 0 and abs(total_dur - cue_total) > 1.0:
+    if total_dur > 0 and cue_total > 0 and abs(total_dur - cue_total) > 0.5:
         scale = total_dur / cue_total
         for c in cues:
             c["start"] = round(c.get("start", 0) * scale, 3)
             c["end"] = round(c.get("end", 1) * scale, 3)
 
     total_frames = max(1, int(round(total_dur * fps)))
-    print(f"[VideoAI Exporter] Streaming {total_frames} animated frames ({total_dur:.1f}s @ {fps}fps) to {out_mp4}")
 
-    # Prepare FFmpeg streaming pipe
+    # --- PRIMARY ENGINE: Universal Chrome CDP with 100% Native HarfBuzz Bengali/Indic Typography & Live Animation ---
+    project_root = Path(__file__).resolve().parents[3]
+    capture_script = project_root / "tools" / "capture_universal.mjs"
+    template_dir = project_root / "templates" / "canvas-cdp" / "bangla-story"
+
+    if capture_script.exists() and template_dir.exists():
+        try:
+            data_dir = template_dir / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            captions_json = data_dir / "captions.json"
+
+            import json
+            captions_payload = {
+                "duration": round(total_dur, 2),
+                "style": style.lower(),
+                "brand": project_name or "VidCraft Story",
+                "captions": [
+                    {
+                        "id": idx + 1,
+                        "start": round(c.get("start", 0.0), 3),
+                        "end": round(c.get("end", 0.0), 3),
+                        "text": c.get("text", ""),
+                        "environment": c.get("environment"),
+                        "ai_bg": c.get("ai_bg")
+                    }
+                    for idx, c in enumerate(cues)
+                ]
+            }
+            with open(captions_json, "w", encoding="utf-8") as f:
+                json.dump(captions_payload, f, ensure_ascii=False, indent=2)
+
+            if audio_file and os.path.exists(audio_file):
+                try:
+                    shutil.copy2(audio_file, data_dir / "mix.wav")
+                except Exception:
+                    pass
+
+            node_cmd = [
+                "node",
+                str(capture_script),
+                "video",
+                str(out_mp4),
+                "--dir", str(template_dir),
+                "--fps", str(fps),
+                "--videotoolbox"
+            ]
+            if audio_file:
+                node_cmd.extend(["--audio", str(audio_file)])
+
+            print(f"[VideoAI Exporter] Running Chrome CDP Render ({total_dur:.1f}s, {style}) with Apple Silicon VideoToolbox...")
+            cp_res = subprocess.run(node_cmd, capture_output=True, text=True)
+
+            if cp_res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 1000:
+                filesize_mb = round(out_mp4.stat().st_size / (1024 * 1024), 2)
+                print(f"[VideoAI Exporter] Chrome CDP Render completed: {out_mp4.name} ({filesize_mb} MB)")
+                return {
+                    "status": "success",
+                    "video_path": str(out_mp4),
+                    "filename": out_mp4.name,
+                    "duration": round(total_dur, 2),
+                    "filesize_mb": filesize_mb,
+                    "width": width,
+                    "height": height,
+                    "aspect": aspect,
+                    "style": style
+                }
+            else:
+                print(f"[VideoAI Exporter] CDP returned code {cp_res.returncode}: {cp_res.stderr[:200] if cp_res.stderr else 'unknown'}")
+        except Exception as cdp_err:
+            print(f"[VideoAI Exporter] CDP render exception: {cdp_err}")
+
+    # --- FALLBACK: Frame-by-frame memory streaming ---
+    print(f"[VideoAI Exporter] Streaming {total_frames} rawvideo frames ({total_dur:.1f}s @ {fps}fps) to {out_mp4}")
+
+    # Prepare FFmpeg streaming pipe using rawvideo (10x faster than PNG compression)
     cmd = [
-        "ffmpeg", "-v", "error", "-y",
-        "-f", "image2pipe", "-vcodec", "png", "-r", str(fps), "-i", "-"
+        "ffmpeg", "-y",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-s", f"{width}x{height}",
+        "-r", str(fps),
+        "-i", "-"
     ]
 
     if audio_file:
@@ -344,11 +482,14 @@ def export_project_video(
         str(out_mp4)
     ])
 
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
 
     try:
         # Pre-calculate active cue per frame
         for f in range(total_frames):
+            if proc.poll() is not None:
+                break
+
             t = f / float(fps)
             # Find matching cue
             active_cue_idx = 0
@@ -373,16 +514,24 @@ def export_project_video(
                 stickman_renderer=stickman_renderer
             )
 
-            frame_img.save(proc.stdin, "PNG")
+            # Direct memory byte streaming to stdin pipe
+            proc.stdin.write(frame_img.convert("RGB").tobytes())
 
-        proc.stdin.close()
+        if proc.stdin and not proc.stdin.closed:
+            proc.stdin.close()
+
+        stderr_output = b""
+        if proc.stderr:
+            stderr_output = proc.stderr.read()
         proc.wait()
 
         if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg exited with error code {proc.returncode}")
+            err_msg = stderr_output.decode('utf-8', errors='ignore') if stderr_output else f"FFmpeg error code {proc.returncode}"
+            raise RuntimeError(f"FFmpeg render failed: {err_msg}")
 
     except Exception as e:
-        proc.kill()
+        if proc.poll() is None:
+            proc.kill()
         raise e
 
     filesize_mb = round(out_mp4.stat().st_size / (1024 * 1024), 2)

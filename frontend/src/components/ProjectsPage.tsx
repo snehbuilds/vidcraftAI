@@ -92,7 +92,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                       : 'radial-gradient(circle at 50% 40%, #3a324a, #161420)',
                 }}
               >
-                <span>{styleOpt.icon}</span>
+                {p.thumbnailUrl ? <img src={p.thumbnailUrl} alt="" className="w-full h-full object-cover" /> : <span>{p.torqueSource ? '🏍️' : styleOpt.icon}</span>}
               </div>
               <div className="info p-3.5 flex justify-between items-center w-full">
                 <div className="min-w-0 pr-2">
@@ -100,7 +100,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     {p.name}
                   </strong>
                   <small className="text-muted text-[11px] block mt-0.5">
-                    {p.aspect} · {formatTime(dur)} · {p.cues.length} scenes
+                    {p.torqueSource ? `TorqueTalk ${p.torqueSource.kind} · ` : ''}{p.aspect} · {formatTime(dur)} · {p.cues.length} scenes
                   </small>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted group-hover:text-accent transition-colors flex-none" />

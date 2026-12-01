@@ -1,14 +1,23 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, Video } from 'lucide-react';
 
 interface TopBarProps {
   page: string;
   projectName: string;
   onNewProject: () => void;
   onExport: () => void;
+  onRenderVideo?: () => void;
+  isRenderingVideo?: boolean;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ page, projectName, onNewProject, onExport }) => {
+export const TopBar: React.FC<TopBarProps> = ({
+  page,
+  projectName,
+  onNewProject,
+  onExport,
+  onRenderVideo,
+  isRenderingVideo,
+}) => {
   return (
     <header className="top h-[52px] flex items-center gap-[18px] pl-[82px] pr-[18px] border-b border-line bg-chrome select-none">
       <div className="brand flex items-center gap-2.5 font-bold tracking-tight text-[17px]">
@@ -39,12 +48,24 @@ export const TopBar: React.FC<TopBarProps> = ({ page, projectName, onNewProject,
       </small>
 
       {page === 'studio' && (
-        <button
-          onClick={onExport}
-          className="bg-button hover:bg-hover text-text text-[13px] rounded-lg px-3 py-1.5 transition-colors"
-        >
-          Export ↗
-        </button>
+        <div className="flex items-center gap-2">
+          {onRenderVideo && (
+            <button
+              onClick={onRenderVideo}
+              disabled={isRenderingVideo}
+              className="flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-on-accent font-bold text-[13px] rounded-lg px-3.5 py-1.5 transition-colors shadow-sm disabled:opacity-50"
+            >
+              <Video className="w-3.5 h-3.5" />
+              {isRenderingVideo ? 'Generating Audio & Video...' : '🎬 Generate Video & Audio'}
+            </button>
+          )}
+          <button
+            onClick={onExport}
+            className="bg-button hover:bg-hover text-text text-[13px] rounded-lg px-3 py-1.5 transition-colors"
+          >
+            Export ↗
+          </button>
+        </div>
       )}
 
       <button

@@ -1,3 +1,5 @@
-// Page/channel name shown as a small watermark pill at the top of every frame.
-// Leave empty ('') for NO watermark. Example: export const PAGE_NAME = 'আমার পেজ';
-export const PAGE_NAME = '';
+// Preconfigured branding defaults (optional).
+// Leave as empty strings ('') for NO watermark or series pill.
+// Users can configure these in the Studio Inspector or pass them as props.
+export const PAGE_NAME: string = '';
+export const SERIES_TRACKER: string = '';

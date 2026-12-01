@@ -101,6 +101,8 @@ async function openPage(port) {
       '--enable-unsafe-swiftshader',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
+      '--disable-web-security',
+      '--allow-file-access-from-files',
       'about:blank'
     ],
     { stdio: 'ignore' }

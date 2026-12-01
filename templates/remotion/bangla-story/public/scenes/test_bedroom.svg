@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960">
+  <defs>
+    <linearGradient id="wallGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#EBE1D2"/>
+      <stop offset="100%" stop-color="#D2C3AF"/>
+    </linearGradient>
+  </defs>
+  <!-- Wall -->
+  <rect x="0" y="0" width="540" height="652" fill="url(#wallGrad)"/>
+  <!-- Floor -->
+  <rect x="0" y="652" width="540" height="308" fill="#AF9B87"/>
+  <line x1="0" y1="652" x2="540" y2="652" stroke="#281E19" stroke-width="3"/>
+  <!-- Scenery Details -->
+  </svg>

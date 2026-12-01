@@ -171,13 +171,28 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
       const data = await res.json();
       if (data.stream_url) {
+        // Automatically sync cue durations to the generated audio duration
+        let updatedCues = project.cues;
+        if (data.duration && data.duration > 0 && project.cues.length > 0) {
+          const oldTotal = project.cues.at(-1)?.end || 0;
+          if (oldTotal > 0 && Math.abs(oldTotal - data.duration) > 0.5) {
+            const scale = data.duration / oldTotal;
+            updatedCues = project.cues.map((c) => ({
+              ...c,
+              start: Math.round(c.start * scale * 10) / 10,
+              end: Math.round(c.end * scale * 10) / 10,
+            }));
+          }
+        }
+
         onUpdateProject({
           audioUrl: data.stream_url,
           audioPath: data.audio_path,
           rmsPath: data.rms_path,
           duration: data.duration,
+          cues: updatedCues,
         });
-        onNotify(`🎉 Voiceover (${data.duration || 0}s) generated & synced to timeline!`);
+        onNotify(`🎉 Voiceover (${data.duration || 0}s) ready! Click 'Generate Video' to render.`);
         setTab('Video/Audio');
       }
     } catch (e: any) {
@@ -190,19 +205,82 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
   const handleRenderVideo = async () => {
     setIsRenderingVideo(true);
-    onNotify('Rendering video with Apple Silicon VideoToolbox...');
+
+    let audioPath = project.audioLocalPath || project.audioPath || '';
+    let updatedCues = project.cues;
+    let dur = duration;
 
     try {
+      if (project.torqueSource) {
+        onNotify('Rendering TorqueTalk video with its automotive template...');
+        const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/torque/render`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...project.torqueSource, cues: project.cues, provider: project.provider, voice: project.voice, force_voice: !!project.torqueVoiceDirty }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        onUpdateProject({ lastRenderUrl: data.stream_url, lastRenderFilename: data.filename, lastRenderSize: data.filesize_mb, torqueVoiceDirty: false });
+        onNotify(`TorqueTalk video ready: ${data.filename}`);
+        setTab('Video/Audio');
+        return;
+      }
+      // 1. Synthesize audio first if not present
+      if (!audioPath || !project.audioUrl) {
+        onNotify('🎙️ Step 1/2: Synthesizing voiceover audio & mouth lip-sync...');
+        const fullText = project.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft Story';
+
+        const audioRes = await fetch(`${sidecarUrl.replace(/\/$/, '')}/pipeline/voice-studio`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: fullText,
+            provider: project.provider || 'edge_tts',
+            voice: project.voice || 'bn-BD-NabanitaNeural',
+            language: project.lang || 'bn',
+            speed: project.speed || 1.0,
+            fps: 30,
+          }),
+        });
+
+        if (audioRes.ok) {
+          const audioData = await audioRes.json();
+          audioPath = audioData.audio_path || '';
+          dur = audioData.duration || dur;
+
+          if (audioData.duration && audioData.duration > 0 && project.cues.length > 0) {
+            const oldTotal = project.cues.at(-1)?.end || 0;
+            if (oldTotal > 0 && Math.abs(oldTotal - audioData.duration) > 0.4) {
+              const scale = audioData.duration / oldTotal;
+              updatedCues = project.cues.map((c) => ({
+                ...c,
+                start: Math.round(c.start * scale * 10) / 10,
+                end: Math.round(c.end * scale * 10) / 10,
+              }));
+            }
+          }
+
+          onUpdateProject({
+            audioUrl: audioData.stream_url,
+            audioPath: audioData.audio_path,
+            rmsPath: audioData.rms_path,
+            duration: dur,
+            cues: updatedCues,
+          });
+        }
+      }
+
+      // 2. Render broadcast video with Apple Silicon VideoToolbox
+      onNotify('🎬 Step 2/2: Rendering broadcast video with Apple Silicon VideoToolbox...');
       const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/render/export-video`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           project_name: project.name,
           aspect: project.aspect || '9:16',
-          style: project.style || 'stick',
-          cues: project.cues,
-          audio_path: project.audioLocalPath || project.audioPath || '',
-          duration: duration,
+          style: project.style || 'folk',
+          cues: updatedCues,
+          audio_path: audioPath,
+          duration: dur,
           fps: 30,
           quality: '1080p',
         }),
@@ -219,7 +297,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         lastRenderFilename: data.filename,
         lastRenderSize: data.filesize_mb,
       });
-      onNotify(`🎉 Video rendered: ${data.filename} (${data.filesize_mb} MB)`);
+      onNotify(`🎉 Video & audio generated: ${data.filename} (${data.filesize_mb} MB)`);
       setTab('Video/Audio');
     } catch (e: any) {
       console.error(e);
@@ -233,6 +311,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     <div className="editor">
       <StudioStoryboard
         cues={project.cues}
+        projectName={project.name}
+        audioUrl={project.audioUrl}
         selectedCueIdx={selectedCueIdx}
         onSelectCue={handleSelectCue}
         onAddScene={handleAddScene}
@@ -249,6 +329,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         onPrevScene={() => handleSelectCue(Math.max(0, selectedCueIdx - 1))}
         onNextScene={() => handleSelectCue(Math.min(project.cues.length - 1, selectedCueIdx + 1))}
         onUpdateProject={onUpdateProject}
+        onRenderVideo={handleRenderVideo}
+        isRenderingVideo={isRenderingVideo}
       />
 
       <StudioInspector
@@ -263,6 +345,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         onOpenScriptModal={onOpenScriptModal}
         isRenderingVideo={isRenderingVideo}
         isGeneratingAudio={isGeneratingAudio}
+        sidecarUrl={sidecarUrl}
+        onNotify={onNotify}
       />
 
       <StudioTimeline

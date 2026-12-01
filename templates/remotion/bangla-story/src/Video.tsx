@@ -6,7 +6,12 @@ import { Overlay, useFonts } from './chrome';
 import { SCENES } from './scenes';
 
 
-export const Video: React.FC = () => {
+export interface VideoProps {
+  pageName?: string;
+  seriesTracker?: string;
+}
+
+export const Video: React.FC<VideoProps> = ({ pageName, seriesTracker }) => {
   useFonts();
   return (
     <AbsoluteFill style={{ background: '#DDCFB7' }}>
@@ -15,7 +20,7 @@ export const Video: React.FC = () => {
           <Comp t0={s} dur={T(e) - T(s)} />
         </Sequence>
       ))}
-      <Overlay />
+      <Overlay pageName={pageName} seriesTracker={seriesTracker} />
       <Audio src={staticFile('voice.mp3')} volume={1} />
       <Audio src={staticFile('sfx/pad.wav')} volume={0.1} />
       {SCENES.slice(1).map(({ s }, i) => (

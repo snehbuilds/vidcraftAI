@@ -3,6 +3,9 @@ export interface Cue {
   end: number;
   text: string;
   title?: string;
+  environment?: string;
+  ai_bg?: string;
+  torqueKey?: string;
 }
 
 export interface Project {
@@ -16,6 +19,8 @@ export interface Project {
   speed?: number;
   cues: Cue[];
   duration?: number;
+  pageName?: string;
+  seriesTracker?: string;
   audioUrl?: string;
   audioPath?: string;
   audioLocalPath?: string;
@@ -23,6 +28,9 @@ export interface Project {
   lastRenderUrl?: string;
   lastRenderFilename?: string;
   lastRenderSize?: number;
+  thumbnailUrl?: string;
+  torqueSource?: { slug: string; kind: 'comparison' | 'spotlight' };
+  torqueVoiceDirty?: boolean;
 }
 
 export interface StyleOption {
