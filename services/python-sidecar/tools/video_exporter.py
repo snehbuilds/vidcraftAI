@@ -36,6 +36,7 @@ STYLE_THEMES = {
     "motion": {"accent": (190, 160, 255), "bg_start": (24, 18, 36), "bg_end": (10, 8, 16), "icon": "✺", "name": "Creator Motion", "laser": (190, 160, 255)},
     "clean": {"accent": (156, 173, 159), "bg_start": (18, 24, 20), "bg_end": (8, 12, 10), "icon": "◈", "name": "Clean Tech", "laser": (156, 173, 159)},
     "deep": {"accent": (100, 210, 220), "bg_start": (12, 24, 28), "bg_end": (6, 12, 14), "icon": "◎", "name": "Deep Dive 3D", "laser": (100, 210, 220)},
+    "automotive": {"accent": (255, 193, 7), "bg_start": (18, 18, 18), "bg_end": (4, 4, 4), "icon": "", "name": "Automotive Reel", "laser": (232, 30, 50)},
     "default": {"accent": (183, 160, 250), "bg_start": (18, 16, 26), "bg_end": (9, 9, 11), "icon": "✦", "name": "VidCraft Story", "laser": (183, 160, 250)}
 }
 
@@ -110,6 +111,20 @@ def get_font(size: int, is_bold: bool = False):
     f = ImageFont.load_default()
     _FONT_CACHE[key] = f
     return f
+
+def get_latin_font(size: int, is_bold: bool = False):
+    """Font for Latin/number overlays; Devanagari fonts can box Latin glyphs on Linux."""
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if is_bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if is_bold else "/System/Library/Fonts/Supplemental/Arial.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+    return get_font(size, is_bold)
 
 def wrap_text(text: str, font: ImageFont.ImageFont, max_width: int, draw: ImageDraw.ImageDraw) -> List[str]:
     """Wrap words to fit inside max_width."""
@@ -214,8 +229,9 @@ def render_dynamic_frame(
     draw.line([(0, laser_y), (width, laser_y)], fill=(255, 255, 255, 140), width=1)
 
     # 3. Top branding & Scene indicator
-    font_badge = get_font(max(22, int(width * 0.024)), is_bold=True)
-    badge_text = f"{theme['icon']}  {project_name.upper()}  •  SCENE {scene_idx + 1}/{total_scenes}"
+    font_badge = get_latin_font(max(22, int(width * 0.024)), is_bold=True)
+    # Keep the badge font-safe across Linux/macOS (emoji glyphs render as boxes in PIL).
+    badge_text = f"{project_name.upper()}  •  SCENE {scene_idx + 1}/{total_scenes}"
     draw.text((int(width * 0.08), int(height * 0.07)), badge_text, fill=(170, 170, 190, 240), font=font_badge)
 
     # Top accent divider
@@ -227,7 +243,7 @@ def render_dynamic_frame(
 
     # Scene Title
     title = (cue.get("title") or f"Scene {scene_idx + 1}").strip()
-    font_title = get_font(max(34, int(width * 0.045)), is_bold=True)
+    font_title = get_latin_font(max(34, int(width * 0.045)), is_bold=True)
     draw.text((int(width * 0.08), int(height * 0.12)), title, fill=(*accent, 255), font=font_title)
 
     # 4. Animated Content Rendering (Stickman or Kinetic Card)
@@ -281,10 +297,12 @@ def render_dynamic_frame(
         entry_t = min(1.0, scene_t / 0.45)
         pop_scale = ease_out_back(entry_t) if entry_t < 1.0 else 1.0
 
-        card_w = int(width * 0.84)
-        card_h = int(height * 0.44)
+        # Automotive reels keep the vehicle/photo visible. Use a compact lower-third
+        # when a real scene plate is supplied, rather than covering it with a giant card.
+        card_w = int(width * 0.90) if bg_plate else int(width * 0.84)
+        card_h = int(height * 0.16) if bg_plate else int(height * 0.44)
         card_cx = width // 2
-        card_cy = int(height * 0.45)
+        card_cy = int(height * 0.88) if bg_plate else int(height * 0.45)
 
         # Scale card
         scaled_w = int(card_w * pop_scale)
