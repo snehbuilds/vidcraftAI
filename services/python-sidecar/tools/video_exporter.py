@@ -218,15 +218,16 @@ def render_dynamic_frame(
             b = int(bg_start[2] * (1.0 - ratio) + bg_end[2] * ratio)
             draw.rectangle([(0, y), (width, y + 3)], fill=(r, g, b, 255))
 
-    # 2. Tech grid & scanning laser beam
-    grid_spacing = int(width * 0.1)
-    grid_alpha = int(18 + 8 * math.sin(t * 3.0))
-    for gx in range(0, width, grid_spacing):
-        draw.line([(gx, 0), (gx, height)], fill=(accent[0], accent[1], accent[2], grid_alpha), width=1)
-
-    laser_y = int(height * ((t * 0.25) % 1.0))
-    draw.line([(0, laser_y), (width, laser_y)], fill=(*laser_color, 80), width=3)
-    draw.line([(0, laser_y), (width, laser_y)], fill=(255, 255, 255, 140), width=1)
+    # 2. Procedural guides are useful for abstract templates only. Never leak
+    # them over real automotive plates: they read as debug overlays in exports.
+    if not bg_plate:
+        grid_spacing = int(width * 0.1)
+        grid_alpha = int(18 + 8 * math.sin(t * 3.0))
+        for gx in range(0, width, grid_spacing):
+            draw.line([(gx, 0), (gx, height)], fill=(accent[0], accent[1], accent[2], grid_alpha), width=1)
+        laser_y = int(height * ((t * 0.25) % 1.0))
+        draw.line([(0, laser_y), (width, laser_y)], fill=(*laser_color, 80), width=3)
+        draw.line([(0, laser_y), (width, laser_y)], fill=(255, 255, 255, 140), width=1)
 
     # 3. Top branding & Scene indicator
     font_badge = get_latin_font(max(22, int(width * 0.024)), is_bold=True)
@@ -291,6 +292,39 @@ def render_dynamic_frame(
             draw.text((card_x + 24, ty), line, fill=(245, 245, 250, 255), font=font_text)
             ty += int(font_text.size * 1.4)
 
+    elif bg_plate:
+        # Image-led automotive captions: no boxed panel. Reveal words with a
+        # small upward motion and highlight the currently spoken word.
+        words = (cue.get("text") or "").split()
+        if words:
+            visible = min(len(words), max(1, int(scene_progress * (len(words) + 1))))
+            shown = words[:visible]
+            font_text = get_font(max(27, int(width * 0.036)), is_bold=True)
+            max_w = int(width * 0.86)
+            lines, current = [], []
+            for word in shown:
+                candidate = " ".join(current + [word])
+                if draw.textbbox((0, 0), candidate, font=font_text)[2] <= max_w:
+                    current.append(word)
+                else:
+                    lines.append(current); current = [word]
+            if current: lines.append(current)
+            base_y = int(height * 0.82)
+            word_index = 0
+            for line in lines[-3:]:
+                line_text = " ".join(line)
+                bbox = draw.textbbox((0, 0), line_text, font=font_text)
+                x = (width - (bbox[2] - bbox[0])) // 2
+                for word in line:
+                    pop = 1.5 * math.sin((scene_progress * 10.0) + word_index)
+                    y = base_y + int(pop)
+                    color = (*accent, 255) if word_index == visible - 1 else (255, 255, 255, 255)
+                    # Strong shadow keeps captions legible on bright vehicle plates.
+                    draw.text((x + 3, y + 3), word, fill=(0, 0, 0, 220), font=font_text)
+                    draw.text((x, y), word, fill=color, font=font_text)
+                    x += draw.textbbox((0, 0), word + " ", font=font_text)[2]
+                    word_index += 1
+                base_y += int(font_text.size * 1.22)
     else:
         # --- MOTION GRAPHICS / TECH EXPLAINER ANIMATION ---
         # Kinetic Card with Spring Entry
@@ -339,11 +373,13 @@ def render_dynamic_frame(
             wh = int(8 + 18 * math.sin(t * 8.0 + i * 0.7) * math.cos(t * 3.0))
             draw.line([(wx, wave_y - wh), (wx, wave_y + wh)], fill=(*accent, 220), width=3)
 
-    # 5. Scene Progress bar at bottom
-    progress_y = int(height * 0.93)
-    draw.line([(int(width * 0.08), progress_y), (int(width * 0.92), progress_y)], fill=(45, 45, 55, 200), width=6)
-    progress_w = int((width * 0.84) * ((scene_idx + scene_progress) / float(total_scenes)))
-    draw.line([(int(width * 0.08), progress_y), (int(width * 0.08 + progress_w), progress_y)], fill=(*accent, 255), width=6)
+    # 5. Progress indicator is retained for abstract templates only. Automotive
+    # reels rely on clean cuts and captions rather than an editor/debug timeline.
+    if not bg_plate:
+        progress_y = int(height * 0.93)
+        draw.line([(int(width * 0.08), progress_y), (int(width * 0.92), progress_y)], fill=(45, 45, 55, 200), width=6)
+        progress_w = int((width * 0.84) * ((scene_idx + scene_progress) / float(total_scenes)))
+        draw.line([(int(width * 0.08), progress_y), (int(width * 0.08 + progress_w), progress_y)], fill=(*accent, 255), width=6)
 
     return img.convert("RGB")
 
