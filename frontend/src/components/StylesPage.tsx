@@ -1,6 +1,8 @@
 import React from 'react';
 import { STYLES } from '../constants';
 import { Project } from '../types';
+import { Card, CardContent } from './ui/Card';
+import { Badge } from './ui/Badge';
 
 interface StylesPageProps {
   currentStyle: string;
@@ -21,21 +23,23 @@ export const StylesPage: React.FC<StylesPageProps> = ({ currentStyle, onSelectSt
         {STYLES.map((st) => {
           const isSelected = currentStyle === st.id;
           return (
-            <div
+            <Card
               key={st.id}
               onClick={() => onSelectStyle(st.id)}
-              className={`optioncard p-5 rounded-xl border cursor-pointer transition-all ${
+              className={`optioncard cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 isSelected
                   ? 'border-accent bg-selected ring-2 ring-accent'
                   : 'border-line bg-panel hover:bg-hover'
               }`}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelectStyle(st.id); }}
             >
+              <CardContent className="p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-3xl">{st.icon}</span>
                 {isSelected && (
-                  <span className="text-accent text-xs font-bold bg-accent/20 px-2 py-0.5 rounded">
-                    Active
-                  </span>
+                  <Badge variant="accent">Active</Badge>
                 )}
               </div>
               <h3 className="text-base font-bold text-text mb-1">{st.name}</h3>
@@ -48,10 +52,12 @@ export const StylesPage: React.FC<StylesPageProps> = ({ currentStyle, onSelectSt
                   ? 'Warm Bangla storytelling aesthetic with golden accents and rich typography.'
                   : 'Dynamic procedural motion design with kinetic cards and easing.'}
               </p>
-            </div>
+              </CardContent>
+            </Card>
           );
         })}
       </div>
     </div>
   );
 };
+

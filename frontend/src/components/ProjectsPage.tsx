@@ -2,6 +2,9 @@ import React from 'react';
 import { Project } from '../types';
 import { STYLES } from '../constants';
 import { Plus, ArrowUpRight, Film } from 'lucide-react';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { Badge } from './ui/Badge';
 
 interface ProjectsPageProps {
   projects: Project[];
@@ -34,13 +37,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-3 flex-none">
-            <button
+            <Button
               onClick={onNewProject}
-              className="om-brand-gradient hover:opacity-90 text-[#041318] font-bold text-[13px] rounded-md px-4 py-2.5 transition-opacity flex items-center gap-2 shadow-sm"
+              variant="primary"
+              size="lg"
             >
               <Plus className="w-4 h-4 stroke-[2.2]" />
               New project
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -61,10 +65,13 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               const dur = p.cues.at(-1)?.end || 0;
 
               return (
-                <button
+                <Card
                   key={p.id || i}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenProject(i)}
-                  className="p-0 overflow-hidden text-left border border-line bg-panel hover:border-accent/50 rounded-xl transition-colors group flex flex-col"
+                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpenProject(i); }}
+                  className="group cursor-pointer overflow-hidden text-left transition-colors hover:border-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <div
                     className="h-[152px] w-full flex items-center justify-center relative overflow-hidden bg-field border-b border-line"
@@ -81,9 +88,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                         <span className="text-[11px] font-medium">{styleOpt.name}</span>
                       </div>
                     )}
-                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-chrome/90 border border-line text-[10px] font-mono text-text">
+                    <Badge variant="outline" className="absolute right-2.5 top-2.5 bg-chrome/90 font-mono text-text">
                       {p.aspect}
-                    </span>
+                    </Badge>
                   </div>
 
                   <div className="p-3.5 flex justify-between items-center w-full gap-2">
@@ -99,7 +106,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     </div>
                     <ArrowUpRight className="w-4 h-4 text-muted group-hover:text-accent transition-colors flex-none" />
                   </div>
-                </button>
+                </Card>
               );
             })}
           </div>
@@ -108,3 +115,4 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     </div>
   );
 };
+

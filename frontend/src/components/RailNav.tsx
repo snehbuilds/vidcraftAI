@@ -1,5 +1,6 @@
 import React from 'react';
 import { Home, Film, Palette, Mic, Download, Settings } from 'lucide-react';
+import { Button } from './ui/Button';
 
 interface RailNavProps {
   page: string;
@@ -21,11 +22,13 @@ export const RailNav: React.FC<RailNavProps> = ({ page, onNavigate }) => {
       {items.map(({ id, label, icon: Icon }) => {
         const isActive = page === id;
         return (
-          <button
+          <Button
             key={id}
             title={label}
             onClick={() => onNavigate(id)}
-            className={`relative nav w-12 h-11 rounded-md p-1 flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition-all ${
+            variant={isActive ? 'secondary' : 'ghost'}
+            size="icon"
+            className={`relative nav h-11 w-12 flex-col gap-0.5 text-[9.5px] ${
               isActive
                 ? 'text-accent bg-selected font-semibold border border-accent/30'
                 : 'text-muted hover:text-text hover:bg-hover border border-transparent'
@@ -36,9 +39,10 @@ export const RailNav: React.FC<RailNavProps> = ({ page, onNavigate }) => {
             )}
             <Icon className="w-[18px] h-[18px] stroke-[1.75]" />
             <span>{label}</span>
-          </button>
+          </Button>
         );
       })}
     </nav>
   );
 };
+

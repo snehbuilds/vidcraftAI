@@ -1,5 +1,6 @@
 import React from 'react';
 import { Cue } from '../types';
+import { Button } from './ui/Button';
 
 interface StudioTimelineProps {
   cues: Cue[];
@@ -37,12 +38,12 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
         <h3 className="text-[14px] font-bold">Timeline</h3>
         <div className="flex items-center gap-3">
           <small className="hidden sm:block text-muted text-[11px]">30 FPS</small>
-          <button
+          <Button
             onClick={onOpenScriptModal}
-            className="text-[11px] bg-button hover:bg-hover px-2.5 py-1 rounded-md text-text transition-colors"
+            size="sm" variant="outline" className="text-[11px]"
           >
             Captions
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -138,3 +139,4 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
     </section>
   );
 };
+

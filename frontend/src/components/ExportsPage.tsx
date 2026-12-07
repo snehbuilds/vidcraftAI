@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Download, ExternalLink, Film, RotateCw } from 'lucide-react';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 interface RenderItem {
   filename: string;
@@ -46,43 +48,43 @@ export const ExportsPage: React.FC<ExportsPageProps> = ({ sidecarUrl, onOpenExpo
           <h1 className="text-3xl font-extrabold tracking-tight mt-1">Exports.</h1>
         </div>
         <div className="flex gap-2">
-          <button
+          <Button
             onClick={fetchRenders}
-            className="bg-button hover:bg-hover text-text text-[12px] px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors"
+            variant="outline" size="sm"
           >
             <RotateCw className="w-3.5 h-3.5" /> Refresh
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={onOpenExportModal}
-            className="primary bg-accent hover:bg-accent-hover text-on-accent font-bold text-[12px] px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors"
+            variant="primary" size="sm"
           >
             ＋ New export
-          </button>
+          </Button>
         </div>
       </div>
 
       {loading ? (
-        <div className="p-8 text-center text-muted bg-panel rounded-xl border border-line text-sm">
+        <Card className="p-8 text-center text-muted text-sm">
           Loading renders...
-        </div>
+        </Card>
       ) : error ? (
-        <div className="p-8 text-center text-muted bg-panel rounded-xl border border-line text-sm">
+        <Card className="p-8 text-center text-muted text-sm">
           Could not load renders: {error}
-        </div>
+        </Card>
       ) : renders.length === 0 ? (
-        <div className="p-12 text-center text-muted bg-panel rounded-xl border border-line flex flex-col items-center gap-2">
+        <Card className="p-12 text-center text-muted flex flex-col items-center gap-2">
           <Film className="w-8 h-8 opacity-40 mb-1" />
           <strong className="text-text text-base">No renders yet.</strong>
           <span className="text-xs">
             Open the Studio and click <b>Export ↗</b> to render your first broadcast MP4 video.
           </span>
-        </div>
+        </Card>
       ) : (
         <div className="flex flex-col gap-4">
           {renders.map((r, i) => (
-            <div
+            <Card
               key={i}
-              className="p-5 rounded-xl border border-line bg-panel flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="flex-1 min-w-0">
                 <strong className="block text-base font-bold text-text truncate mb-1">
@@ -105,22 +107,23 @@ export const ExportsPage: React.FC<ExportsPageProps> = ({ sidecarUrl, onOpenExpo
                 <a
                   href={r.stream_url}
                   download={r.filename}
-                  className="bg-accent hover:bg-accent-hover text-on-accent font-bold text-xs py-2 px-3 rounded-lg flex items-center gap-1.5 transition-colors"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3 text-xs font-medium text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Download className="w-3.5 h-3.5" /> Download MP4
                 </a>
-                <button
+                <Button
                   onClick={() => window.open(r.stream_url, '_blank')}
-                  className="bg-button hover:bg-hover text-text text-xs p-2 rounded-lg transition-colors"
+                  variant="outline" size="icon"
                   title="Pop-out player"
                 >
                   <ExternalLink className="w-4 h-4" />
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
     </div>
   );
 };
+
