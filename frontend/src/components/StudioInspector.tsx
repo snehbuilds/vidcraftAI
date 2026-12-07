@@ -127,7 +127,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         project={project} selectedCueIdx={selectedCueIdx} sidecarUrl={sidecarUrl}
         isRenderingVideo={isRenderingVideo} busy={isDirectingScenes} onDirectingChange={onDirectingChange}
         onUpdateProject={onUpdateProject} onUpdateCue={onUpdateCue}
-        onOpenVoice={() => onTabChange('Voice')} onNotify={onNotify} onPasteSceneJson={onPasteSceneJson}
+        onOpenVoice={() => onTabChange('Voice')} onRenderVideo={onRenderVideo} onNotify={onNotify} onPasteSceneJson={onPasteSceneJson}
       />}
       {tab === 'Visual' && !project.cartoon && (
         <div className="flex flex-col gap-4">
@@ -756,3 +756,4 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     </aside>
   );
 };
+

@@ -16,6 +16,7 @@ interface CartoonScenesProps {
   onUpdateProject: (patch: Partial<Project>) => void;
   onUpdateCue: (index: number, patch: Partial<Cue>) => void;
   onOpenVoice: () => void;
+  onRenderVideo: () => Promise<void>;
   busy: boolean;
   onDirectingChange: (active: boolean) => void;
   onPasteSceneJson: () => void;
@@ -23,7 +24,7 @@ interface CartoonScenesProps {
 }
 
 export function CartoonScenes({
-  project, selectedCueIdx, sidecarUrl, isRenderingVideo, onUpdateProject, onUpdateCue, onOpenVoice, onPasteSceneJson, onNotify, busy, onDirectingChange,
+  project, selectedCueIdx, sidecarUrl, isRenderingVideo, onUpdateProject, onUpdateCue, onOpenVoice, onRenderVideo, onPasteSceneJson, onNotify, busy, onDirectingChange,
 }: CartoonScenesProps) {
   const [error, setError] = useState('');
   const cartoon = project.cartoon!;
@@ -88,6 +89,13 @@ export function CartoonScenes({
       </button>
       {error && <p role="alert" className="break-words text-red-400">{error}</p>}
       {ready && <button type="button" className="flex w-full items-center gap-2 border border-line text-left" onClick={download}><Download className="w-4 h-4" /> Download scene.json</button>}
+      {ready && voiceReady && <div className="rounded-lg border border-accent/30 bg-selected p-3">
+        <strong className="block text-accent">Headless Antigravity pipeline</strong>
+        <span className="mt-1 block text-[11px] text-muted">Uses the selected cast, scene JSON, voiceover, and deterministic renderer to create the final MP4.</span>
+        <button type="button" className="primary mt-2 flex w-full items-center justify-center gap-2 text-xs" disabled={busy || isRenderingVideo} onClick={onRenderVideo}>
+          <Sparkles className="h-4 w-4" /> {isRenderingVideo ? 'Rendering video…' : 'Create video with Antigravity'}
+        </button>
+      </div>}
 
       {shot && cue && <fieldset disabled={busy || isRenderingVideo} className="space-y-2">
         <legend className="mb-2 font-semibold">{cue.title || `Scene ${selectedCueIdx + 1}`}</legend>
@@ -145,3 +153,4 @@ export function CartoonPreview({ project, duration, currentTime, sidecarUrl }: {
     onLoad={() => { sendDocument(); seek(); }}
     className="studio-frame border-0 bg-black" />;
 }
+

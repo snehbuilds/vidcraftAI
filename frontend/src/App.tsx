@@ -12,11 +12,12 @@ import { SettingsPage } from './components/SettingsPage';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ExportModal } from './components/ExportModal';
 import { ScriptEditModal } from './components/ScriptEditModal';
+import { CharacterLibraryPage } from './components/CharacterLibraryPage';
 
 import { generateVoice, renderProject, RenderOptions, RenderProgress } from './videoGeneration';
 
 export const App: React.FC = () => {
-  const [page, setPage] = useState<'home' | 'studio' | 'styles' | 'voice' | 'export' | 'settings'>('home');
+  const [page, setPage] = useState<'home' | 'studio' | 'styles' | 'voice' | 'characters' | 'export' | 'settings'>('home');
   const [projects, setProjects] = useState<Project[]>(() => {
     try {
       const stored = localStorage.getItem('atelier-projects');
@@ -218,6 +219,8 @@ export const App: React.FC = () => {
             />
           )}
 
+          {page === 'characters' && <CharacterLibraryPage />}
+
           {page === 'voice' && (
             <VoiceLabPage
               project={currentProject}
@@ -300,3 +303,4 @@ export const App: React.FC = () => {
   );
 };
 export default App;
+

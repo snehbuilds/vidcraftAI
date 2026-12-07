@@ -51,6 +51,8 @@ export const CARTOON_CAST: CartoonCharacter[] = [
   { id: 'shafiq', name: 'শফিক', role: 'Tea-stall owner who knows everyone in the neighbourhood', voice: 'bn-BD-PradeepNeural', skin: '#995c43', outfit: '#708450', hair: 'bald' },
 ];
 
+export const CARTOON_CAST_STORAGE_KEY = 'vidcraft-cartoon-cast';
+
 export function cartoonPlanInput(cues: Cue[]): string {
   // Actor direction becomes stale when the script changes. Timing and caption edits
   // are consumed directly by the player and do not require another model call.
@@ -80,3 +82,4 @@ export async function cartoonRequest<T>(base: string, path: 'script' | 'scenes' 
   }
   return result;
 }
+

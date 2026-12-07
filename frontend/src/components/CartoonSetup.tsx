@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Sparkles, UserPlus } from 'lucide-react';
-import { CARTOON_CAST, CARTOON_LOOKS, cartoonRequest } from '../cartoon';
+import { CARTOON_CAST, CARTOON_CAST_STORAGE_KEY, CARTOON_LOOKS, cartoonRequest } from '../cartoon';
 import type { CartoonCharacter, CartoonProject } from '../cartoon';
 import type { Cue, Project } from '../types';
 
@@ -15,7 +15,6 @@ interface CartoonSetupProps {
   onCreate: (title: string, cues: Cue[], cartoon: CartoonProject) => void;
 }
 
-const CUSTOM_CAST_KEY = 'vidcraft-cartoon-cast';
 const field = 'bg-field border border-line rounded-md px-2 py-1.5 text-xs';
 const labels = { storybook: 'Storybook', ink: 'Ink sketch', chibi: 'Chibi' };
 const startCharacter = { name: '', role: '', skin: '#af7150', outfit: '#536d87', voice: 'bn-BD-NabanitaNeural', hair: 'short' } as const;
@@ -23,7 +22,7 @@ const startCharacter = { name: '', role: '', skin: '#af7150', outfit: '#536d87',
 export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account, onAccountChange, onCreate }: CartoonSetupProps) {
   const [custom, setCustom] = useState<CartoonCharacter[]>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem(CUSTOM_CAST_KEY) || '[]');
+      const stored = JSON.parse(localStorage.getItem(CARTOON_CAST_STORAGE_KEY) || '[]');
       return Array.isArray(stored) ? stored : [];
     } catch { return []; }
   });
@@ -51,7 +50,7 @@ export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account
     if (!person.name || !person.role) return;
     const next = [...custom, person];
     try {
-      localStorage.setItem(CUSTOM_CAST_KEY, JSON.stringify(next));
+      localStorage.setItem(CARTOON_CAST_STORAGE_KEY, JSON.stringify(next));
     } catch {
       setError('This browser could not save the character library. The character is available for this project.');
     }
@@ -155,3 +154,4 @@ export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account
     </div>
   );
 }
+
