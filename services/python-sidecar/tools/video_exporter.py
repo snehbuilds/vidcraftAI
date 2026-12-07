@@ -5,6 +5,7 @@ import math
 import shutil
 import tempfile
 import uuid
+import platform
 from collections import deque
 import subprocess
 from pathlib import Path
@@ -40,6 +41,30 @@ STYLE_THEMES = {
 
 _FONT_CACHE = {}
 _BG_IMAGE_CACHE = {}
+
+
+def _ffmpeg_has_encoder(name: str) -> bool:
+    """Return whether the installed FFmpeg exposes a requested video encoder."""
+    try:
+        probe = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+        return probe.returncode == 0 and re.search(rf"\b{re.escape(name)}\b", probe.stdout) is not None
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _video_encoder_args() -> List[str]:
+    """Choose Apple hardware encoding when available, otherwise portable H.264."""
+    if platform.system() == "Darwin" and _ffmpeg_has_encoder("h264_videotoolbox"):
+        return ["-c:v", "h264_videotoolbox", "-b:v", "8M", "-pix_fmt", "yuv420p"]
+    if _ffmpeg_has_encoder("libx264"):
+        return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]
+    raise RuntimeError("FFmpeg has no usable H.264 encoder. Install FFmpeg with h264_videotoolbox or libx264 support.")
 
 def get_bg_image(bg_path: str, target_w: int, target_h: int) -> Optional[Image.Image]:
     """Load, cache and resize background plate."""
@@ -482,12 +507,14 @@ def export_project_video(
                 "--fps", str(fps),
                 "--width", str(width),
                 "--height", str(height),
-                "--videotoolbox"
             ]
+            if platform.system() == "Darwin" and _ffmpeg_has_encoder("h264_videotoolbox"):
+                node_cmd.append("--videotoolbox")
             if audio_file:
                 node_cmd.extend(["--audio", str(audio_file)])
 
-            print(f"[VideoAI Exporter] Running Chrome CDP Render ({total_dur:.1f}s, {style}, agy={use_agy}) with Apple Silicon VideoToolbox...")
+            encoder_label = "Apple VideoToolbox" if "--videotoolbox" in node_cmd else "portable H.264"
+            print(f"[VideoAI Exporter] Running Chrome CDP Render ({total_dur:.1f}s, {style}, agy={use_agy}) with {encoder_label}...")
             if progress_cb:
                 progress_cb(15, "rendering", f"Starting Chrome CDP render ({total_frames} frames)...")
 
@@ -560,11 +587,8 @@ def export_project_video(
     else:
         cmd.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-c:a", "aac", "-b:a", "128k"])
 
-    # Apple Silicon VideoToolbox GPU acceleration
     cmd.extend([
-        "-c:v", "h264_videotoolbox",
-        "-b:v", "8M",
-        "-pix_fmt", "yuv420p",
+        *_video_encoder_args(),
         "-t", f"{total_dur:.3f}",
         "-shortest",
         "-movflags", "+faststart",
@@ -637,3 +661,4 @@ def export_project_video(
         "aspect": aspect,
         "style": style
     }
+
