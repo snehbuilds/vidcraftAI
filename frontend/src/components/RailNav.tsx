@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Film, Palette, Mic, Download, Settings, Users } from 'lucide-react';
+import { Home, Film, Palette, Mic, Download, Settings, Users, Clapperboard } from 'lucide-react';
 import { Button } from './ui/Button';
 
 interface RailNavProps {
@@ -13,6 +13,7 @@ export const RailNav: React.FC<RailNavProps> = ({ page, onNavigate }) => {
     { id: 'studio', label: 'Studio', icon: Film },
     { id: 'styles', label: 'Styles', icon: Palette },
     { id: 'characters', label: 'Characters', icon: Users },
+    { id: 'scenes', label: 'Scenes', icon: Clapperboard },
     { id: 'voice', label: 'Voice', icon: Mic },
     { id: 'export', label: 'Exports', icon: Download },
     { id: 'settings', label: 'Settings', icon: Settings },
