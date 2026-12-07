@@ -89,6 +89,10 @@ def get_font(size: int, is_bold: bool = False):
         return _FONT_CACHE[key]
 
     candidate_paths = [
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf",
         "/System/Library/Fonts/KohinoorBangla.ttc",
         "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
         "/System/Library/Fonts/Kohinoor.ttc",
