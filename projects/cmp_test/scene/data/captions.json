@@ -1,0 +1,42 @@
+{
+  "duration": 3.0,
+  "aspect": "9:16",
+  "style": "gsap",
+  "brand": "TorqueTalkHindi",
+  "seriesTracker": "",
+  "comparison": {
+    "entityA": "VICTORIS",
+    "entityB": "GRAND VITARA",
+    "budgetBadge": "₹20 LAKH",
+    "imagesA": [
+      "assets/veh_a_0.jpg",
+      "assets/veh_a_1.jpg"
+    ],
+    "imagesB": [
+      "assets/veh_b_0.jpg",
+      "assets/veh_b_1.jpg"
+    ]
+  },
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 1.5,
+      "title": "Victoris vs Grand Vitara",
+      "text": "बीस लाख में Maruti की नई Victoris लूँ या भरोसेमंद Grand Vitara?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 2,
+      "start": 1.5,
+      "end": 3.0,
+      "title": "माइलेज",
+      "text": "Victoris में 28.65 km/l और Grand Vitara में 27.97 km/l माइलेज मिलता है।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

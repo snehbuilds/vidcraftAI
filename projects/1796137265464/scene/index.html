@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>VidCraft GSAP Motion Engine</title>
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090b10;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Hind Siliguri", "Noto Sans Devanagari", "Noto Sans Bengali", "Inter", system-ui, sans-serif;
+    }
+    #stage {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 28%, #1e2336 0%, #090b10 75%);
+    }
+    .grid-bg {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 64px 64px;
+      pointer-events: none;
+    }
+    .glow-orb {
+      position: absolute;
+      width: 680px;
+      height: 680px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(249, 115, 22, 0.22) 0%, rgba(249, 115, 22, 0) 70%);
+      top: 12%;
+      left: 50%;
+      transform: translateX(-50%);
+      filter: blur(40px);
+      pointer-events: none;
+    }
+    .scene {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 140px 72px 260px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .scene-bg {
+      position: absolute;
+      inset: -4%;
+      background-size: cover;
+      background-position: center;
+      opacity: 0.42;
+      filter: saturate(1.1);
+    }
+    .scene-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(9, 11, 16, 0.55) 0%, rgba(9, 11, 16, 0.25) 45%, rgba(9, 11, 16, 0.92) 100%);
+    }
+    .card {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 920px;
+      background: rgba(18, 22, 34, 0.78);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 32px;
+      padding: 48px 44px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    }
+    .pill-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .scene-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.16);
+      border: 1px solid rgba(249, 115, 22, 0.45);
+      color: #fb923c;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .speaker-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .scene-title {
+      font-size: 56px;
+      line-height: 1.2;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 20px;
+      letter-spacing: -0.02em;
+    }
+    .scene-copy {
+      font-size: 38px;
+      line-height: 1.45;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .brand-pill {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 10px 28px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 26px;
+      font-weight: 700;
+      color: #f8fafc;
+      letter-spacing: 0.04em;
+    }
+    .caption-bar {
+      position: absolute;
+      bottom: 130px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      max-width: 92%;
+      padding: 20px 36px;
+      border-radius: 26px;
+      background: rgba(10, 12, 18, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+      font-size: 36px;
+      line-height: 1.38;
+      font-weight: 700;
+      color: #ffffff;
+      text-align: center;
+      opacity: 0;
+    }
+    .progress-track {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      z-index: 30;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #f97316, #fbbf24);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div class="grid-bg"></div>
+    <div class="glow-orb"></div>
+    <div id="brand-pill" class="brand-pill" style="display:none;"></div>
+    <div id="scenes-root"></div>
+    <div id="caption-bar" class="caption-bar"></div>
+    <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+  </div>
+
+  <script>
+    window.__timelines = {};
+    const OP = (window.OP = { ready: false, mode: 'dom' });
+
+    (async () => {
+      try {
+        const resp = await fetch('data/captions.json');
+        const cfg = await resp.json();
+
+        const aspect = cfg.aspect || '9:16';
+        const dims = aspect === '16:9'
+          ? { width: 1920, height: 1080 }
+          : aspect === '1:1'
+          ? { width: 1080, height: 1080 }
+          : { width: 1080, height: 1920 };
+
+        const stage = document.getElementById('stage');
+        stage.style.width = dims.width + 'px';
+        stage.style.height = dims.height + 'px';
+
+        if (cfg.brand && cfg.brand.trim()) {
+          const bp = document.getElementById('brand-pill');
+          bp.textContent = cfg.brand.trim();
+          bp.style.display = 'block';
+        }
+
+        const cues = Array.isArray(cfg.captions) && cfg.captions.length
+          ? cfg.captions
+          : [{ id: 1, start: 0, end: cfg.duration || 4, title: 'Scene 1', text: cfg.brand || 'VidCraft' }];
+
+        const totalDur = Math.max(1, cfg.duration || cues[cues.length - 1].end || 4);
+        const root = document.getElementById('scenes-root');
+        const master = gsap.timeline({ paused: true });
+        window.__timelines.master = master;
+
+        cues.forEach((cue, idx) => {
+          const start = Number(cue.start || 0);
+          const end = Math.max(start + 0.3, Number(cue.end || start + 3));
+          const dur = end - start;
+
+          const sceneEl = document.createElement('section');
+          sceneEl.className = 'scene';
+          sceneEl.setAttribute('data-hf-id', `scene-${idx + 1}`);
+
+          if (cue.ai_bg) {
+            const bgEl = document.createElement('div');
+            bgEl.className = 'scene-bg';
+            bgEl.style.backgroundImage = `url("${cue.ai_bg}")`;
+            sceneEl.appendChild(bgEl);
+          }
+          const scrimEl = document.createElement('div');
+          scrimEl.className = 'scene-scrim';
+          sceneEl.appendChild(scrimEl);
+
+          const cardEl = document.createElement('div');
+          cardEl.className = 'card';
+
+          const pillRow = document.createElement('div');
+          pillRow.className = 'pill-row';
+          const badge = document.createElement('span');
+          badge.className = 'scene-badge';
+          badge.textContent = `SCENE ${String(idx + 1).padStart(2, '0')}`;
+          pillRow.appendChild(badge);
+
+          if (cue.speaker) {
+            const spk = document.createElement('span');
+            spk.className = 'speaker-badge';
+            spk.textContent = cue.speaker.replace(/_/g, ' ').toUpperCase();
+            pillRow.appendChild(spk);
+          }
+          cardEl.appendChild(pillRow);
+
+          const titleEl = document.createElement('h1');
+          titleEl.className = 'scene-title';
+          titleEl.textContent = cue.title || `Scene ${idx + 1}`;
+          cardEl.appendChild(titleEl);
+
+          const copyEl = document.createElement('p');
+          copyEl.className = 'scene-copy';
+          copyEl.textContent = cue.text || '';
+          cardEl.appendChild(copyEl);
+
+          sceneEl.appendChild(cardEl);
+          root.appendChild(sceneEl);
+
+          // Deterministic seekable GSAP choreography
+          master.fromTo(sceneEl, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power2.out' }, start);
+          master.fromTo(cardEl, { y: 46, scale: 0.95, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.4)' }, start);
+          master.fromTo(titleEl, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power2.out' }, start + 0.08);
+          master.fromTo(copyEl, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: 'power2.out' }, start + 0.16);
+
+          const bgNode = sceneEl.querySelector('.scene-bg');
+          if (bgNode) {
+            master.fromTo(bgNode, { scale: 1.0 }, { scale: 1.07, duration: dur, ease: 'none' }, start);
+          }
+
+          if (idx < cues.length - 1) {
+            master.to(sceneEl, { opacity: 0, duration: 0.2, ease: 'power2.in' }, Math.max(start + 0.25, end - 0.2));
+          }
+        });
+
+        const captionBar = document.getElementById('caption-bar');
+        const progressFill = document.getElementById('progress-fill');
+
+        OP.duration = () => totalDur;
+        OP.dimensions = () => dims;
+        OP.shots = () => cues.map((c, i) => ({
+          id: `S${String(i + 1).padStart(2, '0')}`,
+          at: c.start,
+          end: c.end,
+          note: c.title || c.text?.slice(0, 40) || ''
+        }));
+        OP.seek = (t) => {
+          const clamped = Math.max(0, Math.min(totalDur, Number(t) || 0));
+          master.seek(clamped, false);
+          progressFill.style.width = `${(clamped / totalDur) * 100}%`;
+
+          const active = cues.find((c) => clamped >= c.start && clamped < c.end) || cues[cues.length - 1];
+          if (active && active.text) {
+            captionBar.textContent = active.text;
+            captionBar.style.opacity = '1';
+          } else {
+            captionBar.style.opacity = '0';
+          }
+        };
+
+        OP.seek(0);
+        OP.ready = true;
+      } catch (err) {
+        OP.bootError = err?.message || String(err);
+      }
+    })();
+  </script>
+</body>
+</html>

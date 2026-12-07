@@ -1,3 +1,5 @@
+import type { CartoonProject } from './cartoon';
+
 export interface Cue {
   start: number;
   end: number;
@@ -6,6 +8,12 @@ export interface Cue {
   environment?: string;
   ai_bg?: string;
   torqueKey?: string;
+  character_id?: string;
+  caption?: string;
+  speaker?: string;
+  voice?: string;
+  pitch?: string;
+  rate?: string;
 }
 
 export interface Project {
@@ -21,7 +29,12 @@ export interface Project {
   duration?: number;
   pageName?: string;
   seriesTracker?: string;
+  fromSrt?: boolean;
+  useAgy?: boolean;
+  cartoon?: CartoonProject;
+  agyAccount?: string;
   audioUrl?: string;
+  generatedVoiceSignature?: string;
   audioPath?: string;
   audioLocalPath?: string;
   rmsPath?: string;

@@ -1,0 +1,28 @@
+{
+  "duration": 3.0,
+  "aspect": "9:16",
+  "style": "gsap",
+  "brand": "GSAP_Test",
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 1.5,
+      "title": "Victoris vs Grand Vitara",
+      "text": "भाई, 20 लाख रुपये दांव पर हैं!",
+      "speaker": "char1_madhur",
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 2,
+      "start": 1.5,
+      "end": 3.0,
+      "title": "Expert Verdict",
+      "text": "रुक जाइए! यह 1 मिनट का सच जान लीजिए।",
+      "speaker": "char2_swara",
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

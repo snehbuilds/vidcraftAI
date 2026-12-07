@@ -29,6 +29,7 @@ export const VoiceLabPage: React.FC<VoiceLabPageProps> = ({
 
   const providerMarks: Record<string, string> = {
     'sarvam': '⚡',
+    'deepgram-flux': '◌',
     'edge-tts': '✦',
     'indicf5': '◈',
     'kokoro': '◎',
@@ -44,13 +45,17 @@ export const VoiceLabPage: React.FC<VoiceLabPageProps> = ({
   const estimatedCost = (charactersCount / 1000) * Number(currentConfig.rate || 0);
   const budget = Number(currentConfig.budget || 0);
   const spent = Number(currentConfig.spent || 0);
-  const personas = VOICES[project.lang] || VOICES['en'];
+  const personas = project.provider === 'deepgram-flux'
+    ? (project.lang === 'hi' ? ['flux-ajay-hi', 'flux-anjali-hi', 'flux-arjun-hi', 'flux-shreya-hi']
+      : project.lang === 'bn' ? ['flux-afsana-bn', 'flux-ishrat-bn', 'flux-mamun-bn', 'flux-sumaiya-bn']
+      : ['flux-rohan-en', 'flux-priya-en', 'flux-naveen-en'])
+    : (VOICES[project.lang] || VOICES['en']);
 
   const filteredProviders = PROVIDERS.filter((p) => {
     if (filter === 'All') return true;
     if (filter === 'Local') return ['indicf5', 'kokoro'].includes(p.id);
     if (filter === 'Online') return p.id === 'edge-tts';
-    if (filter === 'API') return ['sarvam', 'buliai', 'elevenlabs', 'openai', 'custom'].includes(p.id);
+    if (filter === 'API') return ['sarvam', 'deepgram-flux', 'buliai', 'elevenlabs', 'openai', 'custom'].includes(p.id);
     return true;
   });
 

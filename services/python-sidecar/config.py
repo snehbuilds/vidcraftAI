@@ -35,6 +35,17 @@ def get_sarvam_api_key():
                         return val
     return os.environ.get("SARVAM_API_KEY", "")
 
+def get_deepgram_api_key():
+    if ROOT_ENV.exists():
+        for line in ROOT_ENV.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() == "DEEPGRAM_API_KEY" and v.strip() and "..." not in v.strip():
+                    os.environ["DEEPGRAM_API_KEY"] = v.strip()
+                    return v.strip()
+    return os.environ.get("DEEPGRAM_API_KEY", "")
+
 # API Keys
 SARVAM_API_KEY = get_sarvam_api_key()
 BULIAI_API_KEY = os.environ.get("BULIAI_API_KEY", "")

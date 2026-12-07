@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Project, Cue, StyleOption } from '../types';
+import { Project, Cue } from '../types';
+import { hasCurrentCartoonPlan } from '../cartoon';
+import { hasCurrentVoiceover } from '../videoGeneration';
+import { CartoonPreview } from './CartoonScenes';
 import { STYLES } from '../constants';
 import { StickmanPreview } from './StickmanPreview';
-import { SkipBack, Play, Pause, SkipForward, Video, Sparkles, Download, CheckCircle2 } from 'lucide-react';
+import { SkipBack, Play, Pause, SkipForward, Sparkles, Download, CheckCircle2, AlertTriangle, FileJson, X } from 'lucide-react';
 
 interface StudioStageProps {
   project: Project;
+  sidecarUrl: string;
   currentCue: Cue;
   currentTime: number;
   duration: number;
@@ -16,10 +20,17 @@ interface StudioStageProps {
   onUpdateProject: (updated: Partial<Project>) => void;
   onRenderVideo?: () => Promise<void>;
   isRenderingVideo?: boolean;
+  renderProgress?: { percent: number; message: string } | null;
+  renderError?: string | null;
+  onDismissError?: () => void;
+  isDirectingScenes: boolean;
+  onPasteSceneJson: () => void;
+  onOpenSceneTools: () => void;
 }
 
 export const StudioStage: React.FC<StudioStageProps> = ({
   project,
+  sidecarUrl,
   currentCue,
   currentTime,
   duration,
@@ -30,6 +41,12 @@ export const StudioStage: React.FC<StudioStageProps> = ({
   onUpdateProject,
   onRenderVideo,
   isRenderingVideo,
+  renderProgress,
+  renderError,
+  onDismissError,
+  isDirectingScenes,
+  onPasteSceneJson,
+  onOpenSceneTools,
 }) => {
   const [previewMode, setPreviewMode] = useState<'template' | 'rendered'>(() => {
     return project.lastRenderUrl ? 'rendered' : 'template';
@@ -41,6 +58,13 @@ export const StudioStage: React.FC<StudioStageProps> = ({
       setPreviewMode('rendered');
     }
   }, [project.lastRenderUrl]);
+
+  const cartoonPlan = project.cartoon?.plan;
+  const cartoonReady = hasCurrentCartoonPlan(project);
+  const cartoonVoiceReady = hasCurrentVoiceover(project);
+  useEffect(() => {
+    if (cartoonPlan) setPreviewMode('template');
+  }, [cartoonPlan]);
 
   const currentStyle = STYLES.find((s) => s.id === project.style) || STYLES[0];
 
@@ -56,7 +80,7 @@ export const StudioStage: React.FC<StudioStageProps> = ({
   return (
     <section className="stage flex-1 flex flex-col min-h-0 bg-[radial-gradient(ellipse_at_50%_45%,var(--stage-center),var(--stage-edge)_75%)] relative select-none">
       {/* Stage Bar */}
-      <div className="stagebar h-10 px-4 flex items-center justify-between border-b border-line/40">
+      <div className="stagebar flex flex-wrap items-center justify-between gap-2 border-b border-line/40">
         <div className="flex items-center gap-2">
           {project.lastRenderUrl ? (
             <div className="flex bg-field p-0.5 rounded-lg border border-line text-[11px]">
@@ -69,7 +93,7 @@ export const StudioStage: React.FC<StudioStageProps> = ({
                     : 'text-muted hover:text-text'
                 }`}
               >
-                ✏️ Template Preview
+                {project.cartoon ? 'Scene preview' : 'Template Preview'}
               </button>}
               <button
                 type="button"
@@ -81,22 +105,27 @@ export const StudioStage: React.FC<StudioStageProps> = ({
                 }`}
               >
                 <CheckCircle2 className="w-3 h-3 text-[#10b981]" />
-                🎬 Generated Video
+                Generated Video
               </button>
             </div>
           ) : (
             <small className="text-muted text-[11px] font-bold tracking-wider">
-              STAGE PREVIEW (TEMPLATE)
+              {project.cartoon ? 'Cartoon preview' : 'Template Preview'}
             </small>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {project.cartoon && <button type="button" onClick={onPasteSceneJson} disabled={isRenderingVideo || isDirectingScenes}
+            className="scene-paste-toolbar">
+            <FileJson className="h-4 w-4 shrink-0" /> Paste scene JSON
+          </button>}
           <select
+            aria-label="Aspect ratio"
             value={project.aspect}
-            onChange={(e) => onUpdateProject({ aspect: e.target.value as any })}
+            onChange={(e) => onUpdateProject({ aspect: e.target.value as Project['aspect'] })}
             disabled={!!project.torqueSource}
-            className="bg-field border border-line rounded px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
+            className="w-auto bg-field border border-line rounded px-2 py-1 text-[11px] text-text outline-none focus:border-accent"
           >
             <option value="9:16">9:16 (Shorts/Reel)</option>
             <option value="16:9">16:9 (Landscape)</option>
@@ -107,29 +136,63 @@ export const StudioStage: React.FC<StudioStageProps> = ({
             <button
               type="button"
               onClick={onRenderVideo}
-              disabled={isRenderingVideo}
-              className="flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-on-accent text-[11px] font-bold px-3 py-1 rounded-lg transition-colors shadow-sm disabled:opacity-50"
+              disabled={isRenderingVideo || (!!project.cartoon && (!cartoonReady || !cartoonVoiceReady))}
+              className="flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-on-accent whitespace-nowrap text-[11px] font-bold px-3 py-1 rounded-lg transition-colors shadow-sm disabled:opacity-50"
             >
               <Sparkles className="w-3 h-3" />
-              {isRenderingVideo ? 'Generating Audio & Video...' : project.lastRenderUrl ? 'Re-generate Video' : '🎬 Generate Video & Audio'}
+              {isRenderingVideo
+                ? `Rendering ${renderProgress ? `${renderProgress.percent}%` : '...'}`
+                : project.cartoon ? 'Render MP4'
+                : project.lastRenderUrl
+                ? 'Re-generate Video'
+                : 'Generate Video & Audio'}
             </button>
           )}
         </div>
       </div>
 
+      {/* Live Render Progress Bar */}
+      {isRenderingVideo && renderProgress && (
+        <div className="px-4 py-2 bg-panel border-b border-line flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-text font-medium truncate pr-2">{renderProgress.message}</span>
+            <span className="text-accent font-mono font-bold tabular-nums">{renderProgress.percent}%</span>
+          </div>
+          <div className="h-1.5 w-full bg-field rounded-full overflow-hidden">
+            <div
+              className="h-full om-brand-gradient transition-all duration-300"
+              style={{ width: `${Math.max(2, renderProgress.percent)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Render Error / Warning Banner */}
+      {renderError && (
+        <div role="alert" className="px-4 py-2 bg-red-500/10 border-b border-red-500/30 flex items-center justify-between gap-2 text-[11px] text-red-300">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-red-400 flex-none" />
+            <span className="break-words min-w-0">{renderError}</span>
+          </div>
+          {onDismissError && (
+            <button
+              type="button"
+              onClick={onDismissError}
+              aria-label="Dismiss render message"
+              className="p-0.5 rounded hover:bg-red-500/20 text-red-300 flex-none"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Viewport Screen */}
-      <div className="viewport flex-1 flex items-center justify-center p-6 min-h-0 relative">
+      <div className="viewport studio-viewport flex-1 flex items-center justify-center min-h-0 relative" data-aspect={project.aspect}>
         {/* Rendered MP4 Video Mode */}
         {previewMode === 'rendered' && project.lastRenderUrl ? (
           <div
-            style={{
-              aspectRatio: project.aspect.replace(':', ' / '),
-              width: project.aspect === '9:16' ? 'auto' : '100%',
-              height: project.aspect === '9:16' ? '100%' : 'auto',
-              maxHeight: '100%',
-              maxWidth: '100%',
-            }}
-            className="relative rounded-xl overflow-hidden shadow-2xl bg-black border border-line flex flex-col justify-center items-center"
+            className="studio-frame relative rounded-xl overflow-hidden shadow-2xl bg-black border border-line flex flex-col justify-center items-center"
           >
             <video
               controls
@@ -149,21 +212,28 @@ export const StudioStage: React.FC<StudioStageProps> = ({
               </a>
             </div>
           </div>
+        ) : project.cartoon ? (
+          cartoonReady
+            ? <CartoonPreview project={project} duration={duration} currentTime={currentTime} sidecarUrl={sidecarUrl} />
+            : <div className="scene-stage-empty">
+                <FileJson className="text-accent" aria-hidden="true" />
+                <h2>Add your scenes</h2>
+                <p>Paste scene JSON from Claude or let Antigravity direct the shots from your script.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="primary" onClick={onPasteSceneJson} disabled={isRenderingVideo || isDirectingScenes}>Paste scene JSON</button>
+                  <button type="button" onClick={onOpenSceneTools}>Antigravity tools</button>
+                </div>
+              </div>
         ) : (
           /* Animated Template / Storyboard Preview Mode */
           <div
             data-style={project.style}
             style={{
-              aspectRatio: project.aspect.replace(':', ' / '),
-              width: project.aspect === '9:16' ? 'auto' : '100%',
-              height: project.aspect === '9:16' ? '100%' : 'auto',
-              maxHeight: '100%',
-              maxWidth: '100%',
               backgroundImage: currentCue?.ai_bg ? `url("${currentCue.ai_bg}")` : undefined,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
-            className={`video rounded-xl shadow-2xl relative overflow-hidden flex flex-col items-center justify-between p-6 text-center border border-line/30 transition-all ${
+            className={`studio-frame video rounded-xl shadow-2xl relative overflow-hidden flex flex-col items-center justify-between p-6 text-center border border-line/30 ${
               currentCue?.ai_bg
                 ? 'text-white'
                 : project.style === 'stick'
@@ -203,34 +273,9 @@ export const StudioStage: React.FC<StudioStageProps> = ({
               )}
             </div>
 
-            {/* Helpful Banner when Audio is Ready but Video not yet Rendered */}
-            {project.audioUrl && !project.lastRenderUrl && (
-              <div className="absolute top-10 left-4 right-4 bg-accent/90 text-on-accent backdrop-blur-md py-1.5 px-3 rounded-lg text-[11px] font-semibold flex items-center justify-between shadow-lg">
-                <span>🎵 Voiceover ready ({duration.toFixed(1)}s)</span>
-                {onRenderVideo && (
-                  <button
-                    onClick={onRenderVideo}
-                    disabled={isRenderingVideo}
-                    className="bg-black/40 hover:bg-black/60 text-white font-bold px-2 py-0.5 rounded text-[10px] transition-colors"
-                  >
-                    {isRenderingVideo ? 'Rendering...' : 'Render Video →'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Scene Title */}
-            <div className="videotitle text-lg font-bold tracking-tight mb-2 drop-shadow">
-              {currentCue?.title || ''}
-            </div>
-
-            {/* Subtitle Card */}
-            <div className="subtitle min-h-[44px] w-full max-w-[90%] bg-black/60 backdrop-blur-md rounded-lg py-2 px-3 text-[12px] font-medium leading-relaxed border border-white/10 shadow-lg flex items-center justify-center">
-              {isSubtitleActive ? (
-                <span className="text-white drop-shadow">{currentCue?.text}</span>
-              ) : (
-                <span className="text-white/40 italic">...</span>
-              )}
+            <div className="studio-preview-copy">
+              {currentCue?.title && <div className="videotitle">{currentCue.title}</div>}
+              {isSubtitleActive && <div className="subtitle">{currentCue?.text}</div>}
             </div>
           </div>
         )}
@@ -262,7 +307,7 @@ export const StudioStage: React.FC<StudioStageProps> = ({
           <SkipForward className="w-4 h-4" />
         </button>
 
-        <small className="clock text-muted font-mono text-[11px] absolute right-4">
+        <small className="clock text-muted font-mono text-[11px] whitespace-nowrap">
           {formatTime(currentTime)} / {formatTime(duration)}
         </small>
       </div>

@@ -8,8 +8,11 @@
 
 
 
-:root{color-scheme:dark;--bg:#09090b;--panel:#141418;--chrome:#101014;--line:#303039;--muted:#a1a1ae;--text:#f4f3f8;--accent:#b7a0fa;--accent-hover:#cbb9ff;--on-accent:#201532;--button:#23232b;--hover:#30303b;--field:#1c1c24;--selected:#302742;--hero-glow:#38294e;--stage-center:#292532;--stage-edge:#111014;--ui-font:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--ui-size:13px}
-:root[data-theme=light]{color-scheme:light;--bg:#f7f7fa;--panel:#ffffff;--chrome:#f1f0f5;--line:#dedde6;--muted:#646477;--text:#201e2b;--accent:#7046c5;--accent-hover:#6439ba;--on-accent:#ffffff;--button:#eeedf3;--hover:#e5e1ef;--field:#faf9fc;--selected:#eee5fc;--hero-glow:#e6dafb;--stage-center:#e6e2ee;--stage-edge:#f4f3f7}
+:root{color-scheme:dark;--bg:#0a0b0e;--panel:#12141a;--chrome:#07080b;--line:rgba(255,255,255,0.08);--muted:#8e95a8;--text:#f1f5f9;--accent:#22d3ee;--accent-hover:#67e8f9;--on-accent:#041318;--button:#191c24;--hover:#222632;--field:#0d0f14;--selected:rgba(34,211,238,0.11);--hero-glow:rgba(34,211,238,0.10);--stage-center:#161922;--stage-edge:#0a0b0e;--ui-font:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--ui-size:13px}
+:root[data-theme=light]{color-scheme:light;--bg:#f6f7f9;--panel:#ffffff;--chrome:#eff1f5;--line:rgba(15,23,42,0.09);--muted:#64748b;--text:#0f172a;--accent:#0891b2;--accent-hover:#0e7490;--on-accent:#ffffff;--button:#e9edf3;--hover:#dfe5ef;--field:#f8fafc;--selected:rgba(8,145,178,0.11);--hero-glow:rgba(6,182,212,0.12);--stage-center:#e2e8f0;--stage-edge:#f1f5f9}
+.font-mono,.ruler,.tabular-nums{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.22);border-radius:999px}::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,0.38)}
+.om-brand-gradient{background:linear-gradient(135deg,#06e3fa,#4fdb5e)}
 body{font-family:var(--ui-font);font-size:var(--ui-size);color:var(--text)}.video{color:#fff}.video[data-style=paper]{color:#31251a}.video[data-style=clean]{color:#1b3022}.clip{color:#e4eadd}.appearance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}.appearance-choice{border:1px solid var(--line);background:var(--panel);text-align:left;padding:12px;display:grid;gap:10px}.appearance-choice.active{border-color:var(--accent);background:var(--selected)}.appearance-preview{height:84px;border:1px solid #9995;border-radius:8px;overflow:hidden;display:flex;gap:8px;padding:9px}.appearance-preview i{width:19%;border-radius:4px;background:currentColor;opacity:.13}.appearance-preview span{flex:1;display:grid;gap:6px}.appearance-preview b{display:block;background:currentColor;opacity:.15;border-radius:4px}.appearance-preview b:last-child{opacity:.45;width:70%}.font-sample{padding:20px;border-radius:10px;border:1px solid var(--line);background:var(--field);margin-top:15px}.font-sample strong{font-size:25px;display:block;margin-bottom:8px}.appearance-choice small{display:block}.appearance-choice:focus-visible{outline:2px solid var(--accent)}
 :root[data-theme=light] .settingsnav button.active,:root[data-theme=light] .formatcard.chosen{color:var(--accent);background:var(--selected)}
 
@@ -17,3 +20,37 @@ body{font-family:var(--ui-font);font-size:var(--ui-size);color:var(--text)}.vide
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.top.app-top {
+  flex: none;
+  gap: 12px;
+  padding-inline: 16px;
+}
+.top.app-top-native { padding-left: 82px; }
+.app-top .brand { flex: none; }
+.app-top-title { flex: 1; min-width: 0; }
+.app-workspace > .rail { overflow-y: auto; }
+.app-workspace > .rail .nav { flex: none; }
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.timeline .trackarea:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 540px) {
+  .top.app-top { gap: 8px; padding-right: 8px; }
+  .app-top-new-label, .app-top .brand > span:last-child { display: none; }
+  .app-workspace { flex-direction: column; }
+  .app-workspace > .rail {
+    flex-direction: row;
+    justify-content: safe center;
+    width: 100%;
+    gap: 2px;
+    padding: 4px;
+    overflow: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}

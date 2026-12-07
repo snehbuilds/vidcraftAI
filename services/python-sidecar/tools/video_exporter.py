@@ -4,10 +4,14 @@ import sys
 import math
 import shutil
 import tempfile
+import uuid
+from collections import deque
 import subprocess
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from PIL import Image, ImageDraw, ImageFont
+
+from tools.cartoon import CartoonRender, TEMPLATE as CARTOON_TEMPLATE, prepare_cartoon
 
 # Add Stickman-Studio to sys.path if available
 STICKMAN_SRC = Path(__file__).resolve().parents[3] / "Stickman-Studio" / "src"
@@ -305,7 +309,15 @@ def export_project_video(
     duration: Optional[float] = None,
     fps: int = 30,
     quality: str = "1080p",
-    output_dir: Optional[str] = None
+    output_dir: Optional[str] = None,
+    project_id: Optional[str] = None,
+    page_name: Optional[str] = None,
+    series_tracker: Optional[str] = None,
+    use_agy: bool = False,
+    agy_account: Optional[str] = None,
+    progress_cb: Optional[Any] = None,
+    preserve_cue_timing: bool = False,
+    cartoon: Optional[CartoonRender] = None,
 ) -> Dict[str, Any]:
     """
     Renders an animated broadcast-ready MP4 video with real dynamic motion,
@@ -317,14 +329,15 @@ def export_project_video(
     elif aspect == "16:9":
         dims = (1920, 1080) if quality == "1080p" else (1280, 720) if quality == "720p" else (3840, 2160)
     else:  # 1:1
-        dims = (1080, 1080) if quality != "720p" else (720, 720)
+        side = {"720p": 720, "1080p": 1080, "4K": 2160}[quality]
+        dims = (side, side)
 
     width, height = dims
     safe_name = re.sub(r'[^a-zA-Z0-9_\u0980-\u09FF\u0900-\u097F]', '_', project_name).strip('_') or "vidcraft_video"
 
     out_folder = Path(output_dir) if output_dir else Path.home() / "Movies" / "VidCraft" / "Exports"
     out_folder.mkdir(parents=True, exist_ok=True)
-    out_mp4 = out_folder / f"{safe_name}_{aspect.replace(':', 'x')}_{int(os.times()[4])}.mp4"
+    out_mp4 = out_folder / f"{safe_name}_{aspect.replace(':', 'x')}_{uuid.uuid4().hex[:12]}.mp4"
 
     # Initialize StickmanRenderer if needed
     stickman_renderer = None
@@ -353,6 +366,9 @@ def export_project_video(
                     audio_file = str(cand.resolve())
                     break
 
+    if audio_path and not audio_file:
+        raise FileNotFoundError("Voiceover file is missing. Upload or generate the voiceover again.")
+
     audio_dur = duration
     if audio_file:
         probe = subprocess.run(
@@ -367,14 +383,16 @@ def export_project_video(
             except ValueError:
                 pass
 
-    total_dur = audio_dur or (cues[-1].get("end", 15.0) if cues else 15.0)
+    cue_total = max((c.get("end", 0.0) for c in cues), default=0.0)
+    total_dur = audio_dur or cue_total or 15.0
+    if preserve_cue_timing:
+        total_dur = max(total_dur, cue_total)
     # Ensure reasonable bounds
     total_dur = max(1.0, min(total_dur, 600.0))
     if not cues:
         cues = [{"start": 0.0, "end": total_dur, "text": project_name, "title": "Overview"}]
 
-    cue_total = cues[-1].get("end", 0.0)
-    if total_dur > 0 and cue_total > 0 and abs(total_dur - cue_total) > 0.5:
+    if not preserve_cue_timing and total_dur > 0 and cue_total > 0 and abs(total_dur - cue_total) > 0.5:
         scale = total_dur / cue_total
         for c in cues:
             c["start"] = round(c.get("start", 0) * scale, 3)
@@ -382,42 +400,78 @@ def export_project_video(
 
     total_frames = max(1, int(round(total_dur * fps)))
 
-    # --- PRIMARY ENGINE: Universal Chrome CDP with 100% Native HarfBuzz Bengali/Indic Typography & Live Animation ---
+    # --- PRIMARY ENGINE: Universal Chrome CDP (Per-Project GSAP/Antigravity or Canvas-CDP) ---
     project_root = Path(__file__).resolve().parents[3]
     capture_script = project_root / "tools" / "capture_universal.mjs"
-    template_dir = project_root / "templates" / "canvas-cdp" / "bangla-story"
+    is_gsap = use_agy or style.lower() in ("gsap", "openmotion", "motion-html", "agy")
+    scene_info: Optional[Dict[str, Any]] = None
 
+    if cartoon:
+        template_dir = CARTOON_TEMPLATE
+    elif is_gsap:
+        if progress_cb:
+            progress_cb(5, "preparing", "Building motion.md & scene workspace..." + (" (Antigravity)" if use_agy else ""))
+        from tools.agy_scene_builder import prepare_project_scene
+        scene_info = prepare_project_scene(
+            project_id=project_id,
+            project_name=project_name,
+            cues=cues,
+            total_dur=total_dur,
+            aspect=aspect,
+            style=style,
+            fps=fps,
+            audio_file=audio_file,
+            page_name=page_name,
+            series_tracker=series_tracker,
+            use_agy=use_agy,
+            agy_account=agy_account,
+        )
+        template_dir = Path(scene_info["scene_dir"])
+    else:
+        template_dir = project_root / "templates" / "canvas-cdp" / "bangla-story"
+
+    err_text = ""
     if capture_script.exists() and template_dir.exists():
+        canvas_workspace = None
         try:
-            data_dir = template_dir / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            captions_json = data_dir / "captions.json"
+            if cartoon:
+                canvas_workspace = tempfile.TemporaryDirectory(prefix="vidcraft-cartoon-")
+                template_dir = Path(canvas_workspace.name) / "template"
+                prepare_cartoon(template_dir, cartoon, cues, aspect, width, height, total_dur)
+            elif not is_gsap:
+                canvas_workspace = tempfile.TemporaryDirectory(prefix="vidcraft-canvas-")
+                workspace_template = Path(canvas_workspace.name) / "template"
+                shutil.copytree(
+                    template_dir, workspace_template,
+                    ignore=shutil.ignore_patterns("data", "renders", "review", ".DS_Store"),
+                )
+                template_dir = workspace_template
+                data_dir = template_dir / "data"
+                data_dir.mkdir(parents=True, exist_ok=True)
+                captions_json = data_dir / "captions.json"
 
-            import json
-            captions_payload = {
-                "duration": round(total_dur, 2),
-                "style": style.lower(),
-                "brand": project_name or "VidCraft Story",
-                "captions": [
-                    {
-                        "id": idx + 1,
-                        "start": round(c.get("start", 0.0), 3),
-                        "end": round(c.get("end", 0.0), 3),
-                        "text": c.get("text", ""),
-                        "environment": c.get("environment"),
-                        "ai_bg": c.get("ai_bg")
-                    }
-                    for idx, c in enumerate(cues)
-                ]
-            }
-            with open(captions_json, "w", encoding="utf-8") as f:
-                json.dump(captions_payload, f, ensure_ascii=False, indent=2)
-
-            if audio_file and os.path.exists(audio_file):
-                try:
-                    shutil.copy2(audio_file, data_dir / "mix.wav")
-                except Exception:
-                    pass
+                import json
+                captions_payload = {
+                    "duration": round(total_dur, 2),
+                    "aspect": aspect,
+                    "style": style.lower(),
+                    "brand": page_name or project_name or "VidCraft Story",
+                    "captions": [
+                        {
+                            "id": idx + 1,
+                            "start": round(c.get("start", 0.0), 3),
+                            "end": round(c.get("end", 0.0), 3),
+                            "title": c.get("title", f"Scene {idx + 1}"),
+                            "text": c.get("text", ""),
+                            "speaker": c.get("speaker"),
+                            "environment": c.get("environment"),
+                            "ai_bg": c.get("ai_bg")
+                        }
+                        for idx, c in enumerate(cues)
+                    ]
+                }
+                with open(captions_json, "w", encoding="utf-8") as f:
+                    json.dump(captions_payload, f, ensure_ascii=False, indent=2)
 
             node_cmd = [
                 "node",
@@ -426,17 +480,38 @@ def export_project_video(
                 str(out_mp4),
                 "--dir", str(template_dir),
                 "--fps", str(fps),
+                "--width", str(width),
+                "--height", str(height),
                 "--videotoolbox"
             ]
             if audio_file:
                 node_cmd.extend(["--audio", str(audio_file)])
 
-            print(f"[VideoAI Exporter] Running Chrome CDP Render ({total_dur:.1f}s, {style}) with Apple Silicon VideoToolbox...")
-            cp_res = subprocess.run(node_cmd, capture_output=True, text=True)
+            print(f"[VideoAI Exporter] Running Chrome CDP Render ({total_dur:.1f}s, {style}, agy={use_agy}) with Apple Silicon VideoToolbox...")
+            if progress_cb:
+                progress_cb(15, "rendering", f"Starting Chrome CDP render ({total_frames} frames)...")
 
-            if cp_res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 1000:
+            logs = deque(maxlen=20)
+            with subprocess.Popen(
+                node_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+            ) as proc:
+                for line in proc.stdout:
+                    line = line.strip()
+                    match = re.search(r"Rendering:\s*(\d+)%", line)
+                    if match and progress_cb:
+                        mapped = min(99, 15 + int(int(match.group(1)) * 0.84))
+                        progress_cb(mapped, "rendering", line)
+                    elif line:
+                        logs.append(line)
+                ret_code = proc.wait()
+            err_text = "\n".join(logs).strip()
+
+            if ret_code == 0 and out_mp4.exists() and out_mp4.stat().st_size > 1000:
                 filesize_mb = round(out_mp4.stat().st_size / (1024 * 1024), 2)
                 print(f"[VideoAI Exporter] Chrome CDP Render completed: {out_mp4.name} ({filesize_mb} MB)")
+                if progress_cb:
+                    progress_cb(100, "done", f"Completed {out_mp4.name} ({filesize_mb} MB)")
                 return {
                     "status": "success",
                     "video_path": str(out_mp4),
@@ -446,19 +521,33 @@ def export_project_video(
                     "width": width,
                     "height": height,
                     "aspect": aspect,
-                    "style": style
+                    "style": style,
+                    "scene_dir": scene_info.get("scene_dir") if scene_info else None,
+                    "motion_md_path": scene_info.get("motion_md_path") if scene_info else None,
+                    "agy_status": scene_info.get("agy_status") if scene_info else "skipped",
+                    "agy_message": scene_info.get("agy_message") if scene_info else "",
                 }
             else:
-                print(f"[VideoAI Exporter] CDP returned code {cp_res.returncode}: {cp_res.stderr[:200] if cp_res.stderr else 'unknown'}")
+                print(f"[VideoAI Exporter] CDP returned code {ret_code}: {err_text[:200] if err_text else 'unknown'}")
+                if progress_cb:
+                    progress_cb(15, "fallback", f"CDP fallback ({err_text[:120] or 'exit ' + str(ret_code)})")
         except Exception as cdp_err:
+            if cartoon:
+                raise RuntimeError(f"Cartoon scene render failed: {cdp_err}") from cdp_err
             print(f"[VideoAI Exporter] CDP render exception: {cdp_err}")
+        finally:
+            if canvas_workspace:
+                canvas_workspace.cleanup()
+
+    if cartoon:
+        raise RuntimeError(f"Cartoon scene renderer could not produce an MP4: {err_text[-400:] or 'capture engine unavailable'}")
 
     # --- FALLBACK: Frame-by-frame memory streaming ---
     print(f"[VideoAI Exporter] Streaming {total_frames} rawvideo frames ({total_dur:.1f}s @ {fps}fps) to {out_mp4}")
 
     # Prepare FFmpeg streaming pipe using rawvideo (10x faster than PNG compression)
     cmd = [
-        "ffmpeg", "-y",
+        "ffmpeg", "-v", "error", "-y",
         "-f", "rawvideo",
         "-pix_fmt", "rgb24",
         "-s", f"{width}x{height}",
@@ -467,7 +556,7 @@ def export_project_video(
     ]
 
     if audio_file:
-        cmd.extend(["-i", audio_file, "-c:a", "aac", "-b:a", "192k"])
+        cmd.extend(["-i", audio_file, "-af", "apad", "-c:a", "aac", "-b:a", "192k"])
     else:
         cmd.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-c:a", "aac", "-b:a", "128k"])
 

@@ -160,6 +160,7 @@ async function openPage(port) {
   };
 
   await send('Runtime.enable');
+  await send('Page.enable');
 
   for (let i = 0; ; i++) {
     const st = await ev('window.OP ? (OP.bootError ? "ERR:" + OP.bootError : OP.ready) : false').catch(() => false);
@@ -169,6 +170,32 @@ async function openPage(port) {
     await sleep(100);
   }
 
+  // Apply exact viewport dimensions from CLI flags or OP.dimensions()
+  const opDims = await ev('window.OP && OP.dimensions ? OP.dimensions() : null').catch(() => null);
+  const vw = +(getParam('width', opDims?.width || 1080));
+  const vh = +(getParam('height', opDims?.height || 1920));
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: vw,
+    height: vh,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+
+  const isDomMode = await ev('window.OP && OP.mode === "dom"').catch(() => false);
+
+  const captureFrame = async (t, q = 0.93) => {
+    if (isDomMode) {
+      await ev(`OP.seek(${t})`);
+      const res = await send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: Math.round(q * 100),
+      });
+      return Buffer.from(res.data, 'base64');
+    }
+    const dataUrl = await ev(FRAME(t, q));
+    return jpg(dataUrl);
+  };
+
   const close = () => {
     try { ws.close(); } catch {}
     chrome.kill('SIGKILL');
@@ -177,7 +204,7 @@ async function openPage(port) {
     }, 300);
   };
 
-  return { ev, logs, close };
+  return { ev, send, captureFrame, isDomMode, vw, vh, logs, close };
 }
 
 const jpg = d => Buffer.from(d.slice(d.indexOf(',') + 1), 'base64');
@@ -255,7 +282,9 @@ if (mode === 'preview') {
           '-i', '-',
           ...(hasAudio ? ['-i', audioTrack] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
           '-map', '0:v', '-map', '1:a',
+          '-vf', `scale=${P.vw}:${P.vh}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${P.vw}:${P.vh}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
           ...videoCodecArgs,
+          ...(hasAudio ? ['-af', 'apad'] : []),
           '-c:a', 'aac', '-b:a', '192k',
           '-shortest',
           '-movflags', '+faststart',
@@ -267,7 +296,7 @@ if (mode === 'preview') {
       const t0 = Date.now();
       for (let i = 0; i < totalFrames; i++) {
         const t = i / FPS;
-        const b = jpg(await P.ev(FRAME(t, 0.93)));
+        const b = await P.captureFrame(t, 0.93);
         if (!ff.stdin.write(b)) {
           await new Promise(r => ff.stdin.once('drain', r));
         }

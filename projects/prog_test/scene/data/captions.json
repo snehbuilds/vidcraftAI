@@ -1,0 +1,19 @@
+{
+  "duration": 2.0,
+  "aspect": "9:16",
+  "style": "gsap",
+  "brand": "Prog Test",
+  "seriesTracker": "",
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 2.0,
+      "title": "Progress Test",
+      "text": "Testing live render progress",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

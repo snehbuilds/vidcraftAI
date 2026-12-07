@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Project, Cue } from '../types';
+import { CartoonSetup } from './CartoonSetup';
 import { PRIMARY_LANGUAGES, STYLES, VOICES } from '../constants';
 import { Sparkles, FileText, Upload, X, CheckCircle2, RotateCcw } from 'lucide-react';
 
@@ -18,7 +19,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [lang, setLang] = useState('bn');
   const [aspect, setAspect] = useState<'9:16' | '16:9' | '1:1'>('9:16');
   const [style, setStyle] = useState('folk');
-  const [mode, setMode] = useState<'idea' | 'script' | 'import' | 'torque'>('idea');
+  const [mode, setMode] = useState<'cartoon' | 'idea' | 'script' | 'import' | 'torque'>('cartoon');
   const [vehicleA, setVehicleA] = useState('');
   const [vehicleB, setVehicleB] = useState('');
   const [vehicleCategory, setVehicleCategory] = useState<'car' | 'bike'>('bike');
@@ -30,6 +31,21 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [ideaText, setIdeaText] = useState('');
   const [isGeneratingScript, setIsGeneratingScript] = useState(false);
   const [generatedCues, setGeneratedCues] = useState<Cue[]>([]);
+  const [scriptEngine, setScriptEngine] = useState<'local' | 'antigravity'>('local');
+  const [agyAccounts, setAgyAccounts] = useState<string[]>(['default']);
+  const [agyAccount, setAgyAccount] = useState<string>('default');
+
+  useEffect(() => {
+    fetch(`${sidecarUrl.replace(/\/$/, '')}/ai/agy/accounts`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.accounts?.length) {
+          setAgyAccounts(d.accounts.map((a: any) => a.name));
+          if (d.active_account) setAgyAccount(d.active_account);
+        }
+      })
+      .catch(() => {});
+  }, [sidecarUrl]);
 
   // Script Mode state
   const [rawScriptText, setRawScriptText] = useState('');
@@ -37,10 +53,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   // Upload/SRT Mode state
   const [srtText, setSrtText] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState('');
+  const [isDraggingSrt, setIsDraggingSrt] = useState(false);
 
   // Branding options (Optional)
   const [pageName, setPageName] = useState('');
   const [seriesTracker, setSeriesTracker] = useState('');
+  const [showBranding, setShowBranding] = useState(false);
 
   const quickIdeas = [
     { label: '১% রুল (Finance)', text: 'প্রতিদিন ১০০ টাকা খরচ বনাম সঞ্চয়, ১% নিয়মে এক বছরে ৩৬,৫০০ টাকার ব্যবধান' },
@@ -97,6 +115,8 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           idea: prompt,
           lang: lang,
           scenes_count: 5,
+          provider: scriptEngine,
+          account: scriptEngine === 'antigravity' ? agyAccount : undefined,
         }),
       });
 
@@ -144,10 +164,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   };
 
   // Handle File Upload (.srt, .vtt, .txt)
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const loadSrtFile = (file: File) => {
     setUploadedFileName(file.name);
     const reader = new FileReader();
     reader.onload = (evt) => {
@@ -163,6 +180,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) loadSrtFile(file);
   };
 
   const handleCreate = async () => {
@@ -209,33 +231,40 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         });
       }
     } else {
-      // Script mode or raw text
+      // Script mode or raw text (auto-detect SRT if pasted here by mistake!)
       const source = rawScriptText || ideaText;
-      const lines = source
-        .split(/(?<=[.!?।])\s+|\n+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const looksLikeSrt = /\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(source);
+      const parsedFromScript = looksLikeSrt ? parseSRT(source) : [];
 
-      if (lines.length > 0) {
-        let cur = 0;
-        cues = lines.map((text, i) => {
-          const dur = Math.max(2.5, Math.min(6, text.length * 0.1));
-          const cue: Cue = {
-            start: Math.round(cur * 10) / 10,
-            end: Math.round((cur + dur) * 10) / 10,
-            text,
-            title: `Scene ${i + 1}`,
-            environment: ['living_room', 'street', 'office', 'bedroom_night'][i % 4],
-          };
-          cur += dur;
-          return cue;
-        });
+      if (parsedFromScript.length > 0) {
+        cues = parsedFromScript;
       } else {
-        cues = [
-          { start: 0, end: 3.8, text: 'প্রতিদিনের একটি ছোট সিদ্ধান্ত তোমার জীবন বদলে দিতে পারে।', title: 'Scene 1', environment: 'living_room' },
-          { start: 3.8, end: 7.5, text: 'অর্থ ও শৃঙ্খলা একদিনে আসে না, নিয়মিত অভ্যাসের মাধ্যমে গড়ে ওঠে।', title: 'Scene 2', environment: 'office' },
-          { start: 7.5, end: 11.2, text: 'নিজের ভবিষ্যৎ তৈরি করতে আজ থেকেই দৃঢ় সিদ্ধান্ত নাও।', title: 'Scene 3', environment: 'bedroom_night' },
-        ];
+        const lines = source
+          .split(/(?<=[.!?।])\s+|\n+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        if (lines.length > 0) {
+          let cur = 0;
+          cues = lines.map((text, i) => {
+            const dur = Math.max(2.5, Math.min(6, text.length * 0.1));
+            const cue: Cue = {
+              start: Math.round(cur * 10) / 10,
+              end: Math.round((cur + dur) * 10) / 10,
+              text,
+              title: `Scene ${i + 1}`,
+              environment: ['living_room', 'street', 'office', 'bedroom_night'][i % 4],
+            };
+            cur += dur;
+            return cue;
+          });
+        } else {
+          cues = [
+            { start: 0, end: 3.8, text: 'প্রতিদিনের একটি ছোট সিদ্ধান্ত তোমার জীবন বদলে দিতে পারে।', title: 'Scene 1', environment: 'living_room' },
+            { start: 3.8, end: 7.5, text: 'অর্থ ও শৃঙ্খলা একদিনে আসে না, নিয়মিত অভ্যাসের মাধ্যমে গড়ে ওঠে।', title: 'Scene 2', environment: 'office' },
+            { start: 7.5, end: 11.2, text: 'নিজের ভবিষ্যৎ তৈরি করতে আজ থেকেই দৃঢ় সিদ্ধান্ত নাও।', title: 'Scene 3', environment: 'bedroom_night' },
+          ];
+        }
       }
     }
 
@@ -252,6 +281,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       cues,
       pageName: pageName.trim() || undefined,
       seriesTracker: seriesTracker.trim() || undefined,
+      fromSrt: mode === 'import' || /\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(rawScriptText || ideaText),
+      useAgy: scriptEngine === 'antigravity',
+      agyAccount: scriptEngine === 'antigravity' ? agyAccount : undefined,
     };
 
     onCreateProject(newProj);
@@ -260,133 +292,153 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-md z-50 flex items-center justify-center p-4">
-      <div className="bg-panel border border-line rounded-2xl w-full max-w-[720px] max-h-[92vh] overflow-y-auto p-6 flex flex-col gap-5 shadow-2xl">
+      <div className="bg-panel border border-line rounded-xl w-full max-w-[700px] max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-4 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-line/60 pb-3">
+        <div className="flex items-center justify-between border-b border-line pb-3">
           <div>
-            <small className="text-accent text-[11px] font-bold tracking-wider">PROJECT SETUP / 01</small>
-            <h2 className="text-xl font-bold text-text mt-0.5">Create New Video Project</h2>
+            <h2 className="text-[18px] font-bold tracking-tight text-text">New project</h2>
+            <p className="text-muted text-[12px] mt-0.5">Choose a cartoon cast, start from an idea, or import an existing script.</p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-muted hover:text-text hover:bg-hover transition-colors">
-            <X className="w-5 h-5" />
+          <button onClick={onClose} className="p-1.5 rounded-md text-muted hover:text-text hover:bg-hover transition-colors">
+            <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* INPUT MODE TABS (Top-level workflow selector) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-field p-1 rounded-lg border border-line">
+          {[
+            { id: 'cartoon', label: 'Cartoon', desc: 'Headless Antigravity' },
+            { id: 'idea', label: 'Idea & Brief', desc: 'AI script' },
+            { id: 'script', label: 'Full Script', desc: 'Paste narration' },
+            { id: 'import', label: 'Upload / SRT', desc: 'Timed subtitles' },
+            { id: 'torque', label: 'TorqueTalk', desc: 'Auto comparison' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id as any)}
+              className={`py-2 px-2.5 rounded-md text-xs font-semibold transition-all flex flex-col items-center gap-0.5 ${
+                mode === m.id
+                  ? 'bg-selected text-accent border border-accent/40'
+                  : 'text-muted hover:text-text hover:bg-hover border border-transparent'
+              }`}
+            >
+              <span>{m.label}</span>
+              <span className="text-[10px] font-normal opacity-75">{m.desc}</span>
+            </button>
+          ))}
+        </div>
+
         {/* Project Name */}
-        {mode !== 'torque' && <div>
-          <label className="text-xs text-muted block mb-1">Project Name</label>
-          <input
-            type="text"
-            placeholder="e.g. The 1% Rule (Bengali Explainer)"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full bg-field border border-line rounded-lg p-2.5 text-xs text-text outline-none focus:border-accent font-medium"
-          />
-        </div>}
+        {mode !== 'torque' && (
+          <div>
+            <label className="text-[11px] font-medium text-muted block mb-1 mt-0">Project name</label>
+            <input
+              type="text"
+              placeholder="e.g. The 1% Rule (Bengali Explainer)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full bg-field border border-line rounded-md p-2.5 text-xs text-text outline-none focus:border-accent font-medium"
+            />
+          </div>
+        )}
 
         {/* Format & Language Row */}
-        {mode !== 'torque' && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="text-xs text-muted block mb-1.5">Language</label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {PRIMARY_LANGUAGES.map(([id, glyph, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setLang(id)}
-                  className={`p-2 rounded-lg border text-center transition-all ${
-                    lang === id
-                      ? 'border-accent bg-selected text-text font-semibold ring-1 ring-accent'
-                      : 'border-line bg-field text-muted hover:text-text hover:bg-hover'
-                  }`}
-                >
-                  <span className="text-base block text-accent">{glyph}</span>
-                  <span className="text-[11px] block">{label}</span>
-                </button>
-              ))}
+        {mode !== 'torque' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-[11px] font-medium text-muted block mb-1.5 mt-0">Language</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PRIMARY_LANGUAGES.map(([id, glyph, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setLang(id)}
+                    className={`p-2 rounded-md border text-center transition-all ${
+                      lang === id
+                        ? 'border-accent bg-selected text-text font-semibold'
+                        : 'border-line bg-field text-muted hover:text-text hover:bg-hover'
+                    }`}
+                  >
+                    <span className="text-base block text-accent">{glyph}</span>
+                    <span className="text-[11px] block">{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label className="text-xs text-muted block mb-1.5">Format</label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                ['9:16', 'Portrait', 'Shorts / Reels'],
-                ['16:9', 'Landscape', 'YouTube'],
-                ['1:1', 'Square', 'Social Feed'],
-              ].map(([asp, lbl, sub]) => (
-                <button
-                  key={asp}
-                  type="button"
-                  onClick={() => setAspect(asp as any)}
-                  className={`p-2 rounded-lg border text-center transition-all ${
-                    aspect === asp
-                      ? 'border-accent bg-selected text-text font-semibold ring-1 ring-accent'
-                      : 'border-line bg-field text-muted hover:text-text hover:bg-hover'
-                  }`}
-                >
-                  <strong className="text-xs block text-accent">{asp}</strong>
-                  <span className="text-[11px] text-text block font-medium">{lbl}</span>
-                  <span className="text-[9px] text-muted block">{sub}</span>
-                </button>
-              ))}
+            <div>
+              <label className="text-[11px] font-medium text-muted block mb-1.5 mt-0">Format</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  ['9:16', 'Portrait', 'Shorts'],
+                  ['16:9', 'Landscape', 'YouTube'],
+                  ['1:1', 'Square', 'Feed'],
+                ].map(([asp, lbl, sub]) => (
+                  <button
+                    key={asp}
+                    type="button"
+                    onClick={() => setAspect(asp as any)}
+                    className={`p-2 rounded-md border text-center transition-all ${
+                      aspect === asp
+                        ? 'border-accent bg-selected text-text font-semibold'
+                        : 'border-line bg-field text-muted hover:text-text hover:bg-hover'
+                    }`}
+                  >
+                    <strong className="text-xs block text-accent font-mono">{asp}</strong>
+                    <span className="text-[11px] text-text block font-medium">{lbl}</span>
+                    <span className="text-[9px] text-muted block">{sub}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>}
+        )}
+
+        {mode === 'cartoon' && <CartoonSetup
+          sidecarUrl={sidecarUrl} name={name} lang={lang} aspect={aspect}
+          accounts={agyAccounts} account={agyAccount} onAccountChange={setAgyAccount}
+          onCreate={(title, cues, cartoon) => {
+            onCreateProject({
+              id: String(Date.now()), name: title, lang, aspect, style: 'folk',
+              provider: 'edge_tts', voice: VOICES[lang]?.[0] || 'bn-BD-NabanitaNeural',
+              cues, cartoon, useAgy: true, agyAccount, pageName: pageName.trim() || undefined,
+              seriesTracker: seriesTracker.trim() || undefined,
+            });
+          }}
+        />}
 
         {/* Visual Style Selection */}
-        {mode !== 'torque' && <div>
-          <label className="text-xs text-muted block mb-1.5">Visual Art Style</label>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'folk', name: '2D Bangla Story', icon: '🎭', desc: 'sus.lessons & Likhche Sahid' },
-              { id: 'stick', name: 'Stickman Story', icon: '✳', desc: 'Fast cartoon character' },
-              { id: 'tech', name: 'Tech Explainer', icon: '⚡', desc: 'Dark neon HUD' },
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStyle(st.id)}
-                className={`p-2.5 rounded-xl border text-left flex flex-col gap-0.5 transition-all ${
-                  style === st.id
-                    ? 'border-accent bg-selected text-text ring-1 ring-accent shadow-sm'
-                    : 'border-line bg-field hover:bg-hover text-muted hover:text-text'
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <span className="text-lg">{st.icon}</span>
-                  <strong className="text-xs">{st.name}</strong>
-                </div>
-                <span className="text-[10px] text-muted">{st.desc}</span>
-              </button>
-            ))}
+        {mode !== 'torque' && mode !== 'cartoon' && (
+          <div>
+            <label className="text-[11px] font-medium text-muted block mb-1.5 mt-0">Visual style</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { id: 'gsap', name: 'GSAP Motion', desc: 'HTML + motion.md' },
+                { id: 'folk', name: '2D Bangla Story', desc: 'Vector characters' },
+                { id: 'stick', name: 'Stickman', desc: 'Fast cartoon' },
+                { id: 'tech', name: 'Tech Explainer', desc: 'Dark HUD' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStyle(st.id)}
+                  className={`p-2.5 rounded-lg border text-left flex flex-col gap-0.5 transition-all ${
+                    style === st.id
+                      ? 'border-accent bg-selected text-text'
+                      : 'border-line bg-field hover:bg-hover text-muted hover:text-text'
+                  }`}
+                >
+                  <strong className="text-[11.5px]">{st.name}</strong>
+                  <span className="text-[10px] text-muted">{st.desc}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>}
+        )}
 
-        {/* INPUT MODE TABS */}
-        <div className="pt-2 border-t border-line/60">
-          <div className="flex items-center gap-2 mb-3 bg-field p-1 rounded-xl border border-line">
-            {[
-              { id: 'idea', label: '💡 Idea & Brief (AI Script)', desc: 'Generate from topic' },
-              { id: 'script', label: '✍️ Full Script', desc: 'Write or paste text' },
-              { id: 'import', label: '📁 Upload / SRT', desc: 'Import subtitles' },
-              { id: 'torque', label: '🏍️ TorqueTalk', desc: 'Car or bike comparison' },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setMode(m.id as any)}
-                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all flex flex-col items-center gap-0.5 ${
-                  mode === m.id
-                    ? 'bg-selected text-accent shadow-sm border border-accent/40'
-                    : 'text-muted hover:text-text hover:bg-hover'
-                }`}
-              >
-                <span>{m.label}</span>
-                <span className="text-[10px] font-normal opacity-75">{m.desc}</span>
-              </button>
-            ))}
-          </div>
+        {/* MODE CONTENT */}
+        <div className="pt-2 border-t border-line">
 
           {/* TAB 1: IDEA & BRIEF MODE */}
           {mode === 'torque' && (
@@ -432,6 +484,32 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Script Engine & Account Selector */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={scriptEngine}
+                  onChange={(e) => setScriptEngine(e.target.value as any)}
+                  className="bg-field border border-line rounded-lg px-2.5 py-2 text-xs text-text outline-none focus:border-accent"
+                >
+                  <option value="local">⚡ Fast Local Outline</option>
+                  <option value="antigravity">🤖 Headless Antigravity (agy)</option>
+                </select>
+                {scriptEngine === 'antigravity' && (
+                  <select
+                    value={agyAccount}
+                    onChange={(e) => setAgyAccount(e.target.value)}
+                    className="bg-field border border-line rounded-lg px-2.5 py-2 text-xs text-text outline-none focus:border-accent"
+                    title="Antigravity Account Profile"
+                  >
+                    {agyAccounts.map((a) => (
+                      <option key={a} value={a}>
+                        Account: {a}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {/* Action Button: Generate Script with AI */}
@@ -485,10 +563,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               />
               <div className="text-[11px] text-muted flex justify-between">
                 <span>
-                  Scenes estimated:{' '}
-                  <b className="text-text font-bold">
-                    {rawScriptText.split(/(?<=[.!?।])\s+|\n+/).filter((s) => s.trim()).length || 0}
-                  </b>
+                  {/\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(rawScriptText) ? (
+                    <span className="text-accent font-medium">
+                      SRT detected · {parseSRT(rawScriptText).length} timed cues (timestamps won&apos;t be spoken)
+                    </span>
+                  ) : (
+                    <>
+                      Scenes estimated:{' '}
+                      <b className="text-text font-bold">
+                        {rawScriptText.split(/(?<=[.!?।])\s+|\n+/).filter((s) => s.trim()).length || 0}
+                      </b>
+                    </>
+                  )}
                 </span>
                 <span>Auto-flex scene timing enabled</span>
               </div>
@@ -498,10 +584,25 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           {/* TAB 3: UPLOAD / SRT MODE */}
           {mode === 'import' && (
             <div className="flex flex-col gap-3">
-              <div className="border-2 border-dashed border-line hover:border-accent rounded-xl p-5 text-center flex flex-col items-center justify-center gap-2 bg-field/40 transition-colors">
-                <Upload className="w-6 h-6 text-accent" />
-                <div className="text-xs">
-                  <label className="text-accent font-semibold cursor-pointer hover:underline">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingSrt(true);
+                }}
+                onDragLeave={() => setIsDraggingSrt(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingSrt(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) loadSrtFile(file);
+                }}
+                className={`border-2 border-dashed rounded-lg p-4 text-center flex flex-col items-center justify-center gap-1.5 transition-colors ${
+                  isDraggingSrt ? 'border-accent bg-selected' : 'border-line hover:border-accent bg-field/50'
+                }`}
+              >
+                <Upload className="w-5 h-5 text-accent" />
+                <div className="text-xs text-muted">
+                  <label className="inline m-0 text-accent font-semibold cursor-pointer hover:underline">
                     Click to upload
                     <input
                       type="file"
@@ -513,67 +614,88 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                   or drag and drop your .srt / .vtt file
                 </div>
                 {uploadedFileName && (
-                  <span className="text-[11px] text-[#10b981] font-medium flex items-center gap-1">
+                  <span className="text-[11px] text-[#4fdb5e] font-medium flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> {uploadedFileName} loaded
                   </span>
                 )}
               </div>
 
               <div>
-                <label className="text-[11px] text-muted block mb-1 font-medium">Or paste raw SRT contents:</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-medium text-muted m-0">Or paste raw SRT contents</label>
+                  {srtText.trim() && (
+                    <span className="text-[11px] text-accent font-mono">
+                      {parseSRT(srtText).length} cues detected
+                    </span>
+                  )}
+                </div>
                 <textarea
                   rows={4}
-                  placeholder={`1\n00:00:01,000 --> 00:00:04,500\nমা, দাদাকে বলো ঘরটা ছেড়ে দিতে।`}
+                  placeholder={`1\n00:00:01,000 --> 00:00:04,500\nমা, দাদাকে বলো ঘরটা ছেড়ে দিতে।`}
                   value={srtText}
                   onChange={(e) => setSrtText(e.target.value)}
-                  className="w-full bg-field border border-line rounded-lg p-2 text-xs font-mono text-text outline-none focus:border-accent leading-relaxed resize-y"
+                  className="w-full bg-field border border-line rounded-md p-2 text-xs font-mono text-text outline-none focus:border-accent leading-relaxed resize-y"
                 />
               </div>
             </div>
           )}
         </div>
 
-        {/* Optional Branding Settings */}
-        {mode !== 'torque' && <div className="p-3 bg-field/50 border border-line rounded-xl grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div>
-            <label className="text-muted block mb-1 text-[11px]">Top Brand Pill (Optional)</label>
-            <input
-              type="text"
-              placeholder="e.g. sus.lessons or @channel"
-              value={pageName}
-              onChange={(e) => setPageName(e.target.value)}
-              className="w-full bg-panel border border-line rounded-lg p-2 text-xs text-text outline-none focus:border-accent"
-            />
+        {/* Optional Branding Settings (Collapsible) */}
+        {mode !== 'torque' && (
+          <div className="border border-line rounded-lg bg-field/40">
+            <button
+              type="button"
+              onClick={() => setShowBranding(!showBranding)}
+              className="w-full px-3 py-2 flex items-center justify-between text-[11px] text-muted hover:text-text bg-transparent"
+            >
+              <span>Branding &amp; series badges (optional)</span>
+              <span>{showBranding ? 'Hide' : 'Configure'}</span>
+            </button>
+            {showBranding && (
+              <div className="px-3 pb-3 pt-1 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs border-t border-line/60">
+                <div>
+                  <label className="text-muted block mb-1 mt-1 text-[11px]">Top brand pill</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. @channel"
+                    value={pageName}
+                    onChange={(e) => setPageName(e.target.value)}
+                    className="w-full bg-panel border border-line rounded-md p-2 text-xs text-text outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="text-muted block mb-1 mt-1 text-[11px]">Series tracker pill</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Day 1/30"
+                    value={seriesTracker}
+                    onChange={(e) => setSeriesTracker(e.target.value)}
+                    className="w-full bg-panel border border-line rounded-md p-2 text-xs text-text outline-none focus:border-accent"
+                  />
+                </div>
+              </div>
+            )}
           </div>
-          <div>
-            <label className="text-muted block mb-1 text-[11px]">Series Tag / Tracker (Optional)</label>
-            <input
-              type="text"
-              placeholder="e.g. ৩০ দিনে ৩০টা বই • দিন ১/৩০"
-              value={seriesTracker}
-              onChange={(e) => setSeriesTracker(e.target.value)}
-              className="w-full bg-panel border border-line rounded-lg p-2 text-xs text-text outline-none focus:border-accent"
-            />
-          </div>
-        </div>}
+        )}
 
         {/* Footer Actions */}
-        <div className="flex justify-end gap-2 pt-2 border-t border-line/60">
+        <div className="flex justify-end gap-2 pt-3 border-t border-line">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-button hover:bg-hover text-text text-xs transition-colors"
+            className="px-4 py-2 rounded-md bg-button hover:bg-hover border border-line text-text text-xs transition-colors"
           >
             Cancel
           </button>
-          <button
+          {mode !== 'cartoon' && <button
             type="button"
             onClick={handleCreate}
             disabled={torqueBusy || (mode === 'torque' && (!vehicleA.trim() || !vehicleB.trim() || !budget.trim()))}
-            className="primary px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-on-accent font-bold text-xs transition-colors shadow-sm flex items-center gap-1.5"
+            className="om-brand-gradient hover:opacity-90 text-[#041318] px-5 py-2 rounded-md font-bold text-xs transition-opacity shadow-sm flex items-center gap-1.5 disabled:opacity-40"
           >
-            <Sparkles className="w-4 h-4" /> {torqueBusy ? 'Creating TorqueTalk project...' : 'Open in Studio & Prepare →'}
-          </button>
+            <Sparkles className="w-3.5 h-3.5" /> {torqueBusy ? 'Creating TorqueTalk project...' : 'Create project'}
+          </button>}
         </div>
       </div>
     </div>

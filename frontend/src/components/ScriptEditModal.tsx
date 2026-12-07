@@ -28,7 +28,11 @@ export const ScriptEditModal: React.FC<ScriptEditModalProps> = ({
 
   const handleAdd = () => {
     const lastEnd = cues.at(-1)?.end || 0;
-    setCues([...cues, { start: lastEnd, end: lastEnd + 4, text: 'New narration', title: `Scene ${cues.length + 1}` }]);
+    const character = project.cartoon?.characters[0];
+    setCues([...cues, {
+      start: lastEnd, end: lastEnd + 4, text: 'New narration', title: `Scene ${cues.length + 1}`,
+      character_id: character?.id, speaker: character?.name,
+    }]);
   };
 
   return (
@@ -66,12 +70,52 @@ export const ScriptEditModal: React.FC<ScriptEditModalProps> = ({
                 />
               </div>
 
-              <textarea
-                rows={2}
-                value={c.text}
-                onChange={(e) => handleUpdate(i, { text: e.target.value })}
-                className="flex-1 bg-panel border border-line rounded-lg p-2 text-xs text-text outline-none leading-relaxed resize-y"
-              />
+              <div className="flex-1 flex flex-col gap-1.5">
+                <textarea
+                  rows={2}
+                  value={c.text}
+                  onChange={(e) => handleUpdate(i, { text: e.target.value })}
+                  className="w-full bg-panel border border-line rounded-lg p-2 text-xs text-text outline-none leading-relaxed resize-y"
+                />
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-muted">Character:</span>
+                  {project.cartoon ? (
+                    <select aria-label="Speaker" value={c.character_id || ''} onChange={e => {
+                      const character = project.cartoon?.characters.find(person => person.id === e.target.value);
+                      if (character) handleUpdate(i, { character_id: character.id, speaker: character.name, voice: undefined });
+                    }}>
+                      {!c.character_id && <option value="" disabled>Choose a cast member</option>}
+                      {project.cartoon.characters.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+                    </select>
+                  ) : <select
+                    value={c.speaker || 'default'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'default') {
+                        handleUpdate(i, { speaker: undefined, voice: undefined, pitch: undefined });
+                      } else if (val === 'char1_madhur') {
+                        handleUpdate(i, { speaker: 'char1_madhur', voice: 'hi-IN-MadhurNeural', pitch: '+0Hz' });
+                      } else if (val === 'char2_swara') {
+                        handleUpdate(i, { speaker: 'char2_swara', voice: 'hi-IN-SwaraNeural', pitch: '+0Hz' });
+                      } else if (val === 'char2_deep') {
+                        handleUpdate(i, { speaker: 'char2_deep', voice: 'hi-IN-MadhurNeural', pitch: '-14Hz' });
+                      } else if (val === 'char1_pradeep') {
+                        handleUpdate(i, { speaker: 'char1_pradeep', voice: 'bn-BD-PradeepNeural', pitch: '+0Hz' });
+                      } else if (val === 'char2_nabanita') {
+                        handleUpdate(i, { speaker: 'char2_nabanita', voice: 'bn-BD-NabanitaNeural', pitch: '+0Hz' });
+                      }
+                    }}
+                    className="bg-panel border border-line rounded px-2 py-1 text-[11px] text-text outline-none"
+                  >
+                    <option value="default">Project Default Voice</option>
+                    <option value="char1_madhur">Char 1 · Madhur (HI Male)</option>
+                    <option value="char2_swara">Char 2 · Swara (HI Female)</option>
+                    <option value="char2_deep">Char 2 · Deep Male (HI -14Hz)</option>
+                    <option value="char1_pradeep">Char 1 · Pradeep (BN Male)</option>
+                    <option value="char2_nabanita">Char 2 · Nabanita (BN Female)</option>
+                  </select>}
+                </div>
+              </div>
 
               <button
                 onClick={() => handleDelete(i)}

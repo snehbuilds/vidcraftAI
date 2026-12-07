@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
-import { Project, Cue } from '../types';
+import { Project } from '../types';
+import { RenderOptions, RenderProgress } from '../videoGeneration';
 import { X, Sparkles, Download } from 'lucide-react';
 
 interface ExportModalProps {
   project: Project;
   onClose: () => void;
-  onRenderVideo: () => Promise<void>;
+  onRenderVideo: (options: RenderOptions) => Promise<boolean>;
+  progress?: RenderProgress | null;
+  error?: string;
   isRendering: boolean;
 }
 
@@ -14,9 +17,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   onRenderVideo,
   isRendering,
+  progress,
+  error,
 }) => {
-  const [quality, setQuality] = useState('1080p');
-  const [fps, setFps] = useState('30');
+  const [quality, setQuality] = useState<RenderOptions['quality']>('1080p');
+  const [fps, setFps] = useState<RenderOptions['fps']>(30);
 
   const duration = project.cues.at(-1)?.end || 0;
 
@@ -33,7 +38,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         const delim = isVtt ? '.' : ',';
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}${delim}${String(ms).padStart(3, '0')}`;
       };
-      text += `${formatTimestamp(c.start)} --> ${formatTimestamp(c.end)}\n${c.text}\n\n`;
+      text += `${formatTimestamp(c.start)} --> ${formatTimestamp(c.end)}\n${project.cartoon ? c.caption ?? c.text : c.text}\n\n`;
     });
 
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -64,22 +69,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </small>
             </div>
             <span className="text-xs font-semibold text-accent bg-selected px-2.5 py-1 rounded-md">
-              {project.style}
+              {project.cartoon ? 'Cartoon' : project.style}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-[#10b981] text-xs font-medium mt-1">
-            <i className="w-2 h-2 rounded-full bg-[#10b981]" />
-            Apple Silicon VideoToolbox (GPU) · ~95 FPS
-          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        {!project.torqueSource && <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="text-xs text-muted block mb-1">Resolution</label>
             <select
+              aria-label="Resolution"
+              disabled={isRendering}
               value={quality}
-              onChange={(e) => setQuality(e.target.value)}
+              onChange={(e) => setQuality(e.target.value as RenderOptions['quality'])}
               className="w-full bg-field border border-line rounded-lg p-2 text-xs text-text outline-none focus:border-accent"
             >
               <option value="1080p">1080p (Full HD)</option>
@@ -91,15 +94,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div>
             <label className="text-xs text-muted block mb-1">Frame rate</label>
             <select
+              aria-label="Frame rate"
+              disabled={isRendering}
               value={fps}
-              onChange={(e) => setFps(e.target.value)}
+              onChange={(e) => setFps(e.target.value === '60' ? 60 : 30)}
               className="w-full bg-field border border-line rounded-lg p-2 text-xs text-text outline-none focus:border-accent"
             >
               <option value="30">30 FPS</option>
               <option value="60">60 FPS</option>
             </select>
           </div>
-        </div>
+        </div>}
+        {progress && <p role="status" className="text-sm text-muted">{progress.percent}% · {progress.message}</p>}
+        {error && <p role="alert" className="text-sm text-red-400 break-words">{error}</p>}
 
         <div className="flex items-center justify-between pt-3 border-t border-line/60">
           <div className="flex gap-2">
@@ -119,8 +126,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           <button
             onClick={async () => {
-              await onRenderVideo();
-              onClose();
+              if (await onRenderVideo({ quality, fps })) onClose();
             }}
             disabled={isRendering}
             className="primary px-5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-on-accent font-bold text-xs flex items-center gap-2 shadow-sm disabled:opacity-50"

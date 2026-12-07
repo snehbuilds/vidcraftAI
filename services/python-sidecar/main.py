@@ -4,6 +4,8 @@ import json
 import time
 import uuid
 import shutil
+import base64
+import subprocess
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
@@ -14,15 +16,17 @@ from pydantic import BaseModel, Field
 
 from config import (
     HOST, PORT, CACHE_DIR, VOICE_CATALOG, WORKSPACE_DIR,
-    get_sarvam_api_key, BULIAI_API_KEY, ELEVENLABS_API_KEY
+    get_sarvam_api_key, get_deepgram_api_key, BULIAI_API_KEY, ELEVENLABS_API_KEY
 )
 from providers.edge_tts_provider import synthesize_edge_tts
 from providers.indicf5_provider import synthesize_indicf5
 from providers.sarvam_provider import synthesize_sarvam
 from providers.buliai_provider import synthesize_buliai, synthesize_elevenlabs
+from providers.deepgram_provider import synthesize_deepgram_flux
 from tools.make_rms import generate_rms
 from tools.aligner import transcribe_and_align
 from tools.video_exporter import export_project_video
+from tools.cartoon import CartoonRender, TEMPLATE as CARTOON_TEMPLATE, router as cartoon_router
 from torque_bridge import router as torque_router
 
 app = FastAPI(
@@ -31,6 +35,8 @@ app = FastAPI(
     version="1.0.0"
 )
 app.include_router(torque_router)
+app.include_router(cartoon_router, prefix="/ai/cartoon")
+app.mount("/ai/cartoon/player", StaticFiles(directory=str(CARTOON_TEMPLATE), html=True), name="cartoon-player")
 
 # Enable CORS for Tauri frontend and local dev
 app.add_middleware(
@@ -65,7 +71,7 @@ app.mount("/ai/scenes", StaticFiles(directory=str(AI_SCENES_DIR)), name="ai_scen
 # Request / Response Schemas
 class TTSRequest(BaseModel):
     text: str = Field(..., description="Text to synthesize")
-    provider: str = Field("edge_tts", description="edge_tts, indicf5, sarvam, buliai, elevenlabs")
+    provider: str = Field("edge_tts", description="edge_tts, indicf5, sarvam, deepgram-flux, buliai, elevenlabs")
     voice: Optional[str] = Field("hi-IN-SwaraNeural", description="Voice ID or Speaker")
     language_code: Optional[str] = Field(None, description="Language code (e.g. hi-IN, bn-IN, en-IN, ta-IN)")
     rate: str = Field("+0%", description="Speech rate adjustment (e.g. +10%)")
@@ -102,6 +108,36 @@ class PipelineRequest(BaseModel):
     language: Optional[str] = Field("hi", description="Language code")
     fps: int = Field(30, description="Animation FPS")
     speed: float = Field(1.0, description="Speed multiplier")
+    align_subtitles: bool = True
+
+
+class VoiceSegment(BaseModel):
+    text: str
+    voice: Optional[str] = None
+    rate: str = "+0%"
+    pitch: str = "+0Hz"
+    speaker: Optional[str] = None
+    ref_audio: Optional[str] = None
+    ref_text: Optional[str] = None
+    title: Optional[str] = None
+    environment: Optional[str] = None
+    start: Optional[float] = None
+    end: Optional[float] = None
+
+
+class MultiVoicePipelineRequest(BaseModel):
+    segments: List[VoiceSegment]
+    provider: str = Field("edge_tts", description="TTS Provider")
+    default_voice: Optional[str] = Field("hi-IN-MadhurNeural")
+    language: Optional[str] = Field("hi")
+    fps: int = Field(30)
+    speed: float = Field(1.0)
+
+
+class AudioUploadRequest(BaseModel):
+    filename: str = Field(..., description="Original audio filename")
+    data_base64: str = Field(..., description="Base64-encoded audio bytes")
+    fps: int = Field(30, description="Target animation FPS for RMS extraction")
 
 
 @app.get("/health")
@@ -110,7 +146,7 @@ def health():
         "status": "healthy",
         "service": "videoai-python-sidecar",
         "version": "1.0.0",
-        "active_providers": ["edge_tts", "indicf5", "sarvam", "buliai", "elevenlabs"],
+        "active_providers": ["edge_tts", "indicf5", "sarvam", "deepgram-flux", "buliai", "elevenlabs"],
         "gpu_available": False, # Apple Silicon Metal acceleration via CPU/MPS
         "audio_dir": str(AUDIO_OUTPUT_DIR)
     }
@@ -130,6 +166,10 @@ def get_api_keys_status():
             "configured": bool(sarvam_k),
             "masked": f"{sarvam_k[:7]}...{sarvam_k[-4:]}" if len(sarvam_k) > 10 else ("Configured" if sarvam_k else "")
         },
+        "deepgram": {
+            "configured": bool(get_deepgram_api_key()),
+            "masked": f"{get_deepgram_api_key()[:6]}..." if get_deepgram_api_key() else ""
+        },
         "buliai": {
             "configured": bool(BULIAI_API_KEY),
             "masked": f"{BULIAI_API_KEY[:6]}..." if BULIAI_API_KEY else ""
@@ -143,21 +183,22 @@ def get_api_keys_status():
 
 @app.post("/settings/api-keys")
 def update_api_key(req: ApiKeyUpdateRequest):
-    if req.provider == "sarvam":
+    if req.provider in ("sarvam", "deepgram"):
         clean_key = req.api_key.strip()
         if not clean_key or clean_key == "CONFIGURED" or "..." in clean_key:
-            return {"status": "error", "message": "Please enter a valid Sarvam API key (sk_...)"}
-        os.environ["SARVAM_API_KEY"] = clean_key
+            return {"status": "error", "message": f"Please enter a valid {req.provider.title()} API key"}
+        env_name = "SARVAM_API_KEY" if req.provider == "sarvam" else "DEEPGRAM_API_KEY"
+        os.environ[env_name] = clean_key
         # Persist to workspace .env
         env_file = WORKSPACE_DIR / ".env"
         lines = []
         if env_file.exists():
             for l in env_file.read_text().splitlines():
-                if not l.startswith("SARVAM_API_KEY="):
+                if not l.startswith(f"{env_name}="):
                     lines.append(l)
-        lines.append(f"SARVAM_API_KEY={clean_key}")
+        lines.append(f"{env_name}={clean_key}")
         env_file.write_text("\n".join(lines) + "\n")
-        return {"status": "success", "provider": "sarvam", "message": "Sarvam API Key saved and verified successfully!"}
+        return {"status": "success", "provider": req.provider, "message": f"{req.provider.title()} API key saved successfully!"}
     else:
         return {"status": "error", "message": f"Unsupported provider: {req.provider}"}
 
@@ -173,14 +214,28 @@ async def synthesize(req: TTSRequest):
 
     try:
         if prov == "edge_tts":
-            # Auto-select language voice if Bengali or Hindi
-            voice = req.voice
-            if any('\u0980' <= ch <= '\u09FF' for ch in req.text):
-                voice = "bn-IN-TanishaaNeural"
-            elif any('\u0900' <= ch <= '\u097F' for ch in req.text):
-                voice = "hi-IN-SwaraNeural"
-            elif not voice or voice in ("Jenny", "Guy"):
-                voice = "en-US-JennyNeural"
+            short_map = {
+                "swara": "hi-IN-SwaraNeural",
+                "madhur": "hi-IN-MadhurNeural",
+                "nabanita": "bn-BD-NabanitaNeural",
+                "pradeep": "bn-BD-PradeepNeural",
+                "tanishaa": "bn-IN-TanishaaNeural",
+                "bashkar": "bn-IN-BashkarNeural",
+                "jenny": "en-US-JennyNeural",
+                "guy": "en-US-GuyNeural",
+                "neerja": "en-IN-NeerjaNeural",
+                "prabhat": "en-IN-PrabhatNeural",
+            }
+            voice = (req.voice or "").strip()
+            if voice.lower() in short_map:
+                voice = short_map[voice.lower()]
+            elif not voice or "Neural" not in voice:
+                if any('\u0980' <= ch <= '\u09FF' for ch in req.text):
+                    voice = "bn-IN-TanishaaNeural"
+                elif any('\u0900' <= ch <= '\u097F' for ch in req.text):
+                    voice = "hi-IN-SwaraNeural"
+                else:
+                    voice = "en-US-JennyNeural"
             result = await synthesize_edge_tts(
                 text=req.text,
                 voice=voice,
@@ -204,6 +259,15 @@ async def synthesize(req: TTSRequest):
                 speaker=req.voice,
                 api_key=get_sarvam_api_key()
             )
+        elif prov == "deepgram_flux":
+            result = synthesize_deepgram_flux(
+                text=req.text,
+                output_path=out_path.replace('.mp3', '.wav'),
+                api_key=get_deepgram_api_key(),
+                model=req.voice or "flux-ajay-hi",
+                speed=req.speed,
+            )
+            out_filename = Path(result["audio_path"]).name
         elif prov == "buliai":
             result = await synthesize_buliai(
                 text=req.text,
@@ -274,8 +338,6 @@ async def voice_studio_pipeline(req: PipelineRequest):
     3. Transcribes word-level timestamps and generates WebVTT & SRT subtitles
     """
     job_id = uuid.uuid4().hex[:10]
-    out_ext = "wav" if req.provider == "indicf5" else "mp3"
-    audio_file = AUDIO_OUTPUT_DIR / f"studio_{job_id}.{out_ext}"
     rms_file = AUDIO_OUTPUT_DIR / f"studio_{job_id}_rms.json"
     vtt_file = AUDIO_OUTPUT_DIR / f"studio_{job_id}.vtt"
     srt_file = AUDIO_OUTPUT_DIR / f"studio_{job_id}.srt"
@@ -294,7 +356,18 @@ async def voice_studio_pipeline(req: PipelineRequest):
     # Step 2: Compute RMS
     rms_curve = generate_rms(audio_path, output_path=str(rms_file), fps=req.fps)
 
-    # Step 3: Align subtitles
+    result = {
+        "status": "success",
+        "job_id": job_id,
+        "audio_path": audio_path,
+        "stream_url": synth_res.get("stream_url"),
+        "duration": synth_res.get("duration") or len(rms_curve) / req.fps,
+        "rms_path": str(rms_file),
+        "rms_frame_count": len(rms_curve),
+    }
+    if not req.align_subtitles:
+        return result
+
     align_lang = req.language
     if any('\u0980' <= ch <= '\u09FF' for ch in req.text):
         align_lang = "bn"
@@ -308,19 +381,183 @@ async def voice_studio_pipeline(req: PipelineRequest):
         vtt_path=str(vtt_file),
         srt_path=str(srt_file)
     )
-
     return {
-        "status": "success",
-        "job_id": job_id,
-        "audio_path": audio_path,
-        "stream_url": synth_res.get("stream_url"),
-        "duration": synth_res.get("duration", align_res.get("duration")),
-        "rms_path": str(rms_file),
-        "rms_frame_count": len(rms_curve),
+        **result,
         "vtt_path": str(vtt_file),
         "srt_path": str(srt_file),
         "vtt_content": align_res.get("vtt"),
         "words": align_res.get("words", [])
+    }
+
+
+@app.post("/voice/upload")
+def upload_audio(req: AudioUploadRequest):
+    """Save an uploaded voiceover audio file, probe its duration, and extract 30fps RMS curve."""
+    job_id = uuid.uuid4().hex[:10]
+    ext = Path(req.filename).suffix.lower() or ".mp3"
+    if ext not in {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".webm"}:
+        ext = ".mp3"
+
+    raw_b64 = req.data_base64.split(",", 1)[-1]
+    try:
+        audio_bytes = base64.b64decode(raw_b64)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 audio payload: {e}")
+
+    out_filename = f"upload_{job_id}{ext}"
+    audio_file = AUDIO_OUTPUT_DIR / out_filename
+    audio_file.write_bytes(audio_bytes)
+
+    duration = 0.0
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio_file)],
+            capture_output=True, text=True
+        )
+        if probe.returncode == 0 and probe.stdout.strip():
+            duration = round(float(probe.stdout.strip()), 2)
+    except Exception:
+        pass
+
+    rms_file = AUDIO_OUTPUT_DIR / f"upload_{job_id}_rms.json"
+    rms_curve = generate_rms(str(audio_file), output_path=str(rms_file), fps=req.fps)
+
+    return {
+        "status": "success",
+        "job_id": job_id,
+        "audio_path": str(audio_file),
+        "stream_url": f"http://{HOST}:{PORT}/audio/{out_filename}",
+        "duration": duration,
+        "rms_path": str(rms_file),
+        "rms_frame_count": len(rms_curve),
+    }
+
+
+@app.post("/pipeline/voice-studio-multi")
+async def voice_studio_multi_pipeline(req: MultiVoicePipelineRequest):
+    """
+    Multi-character TTS pipeline:
+    Synthesizes each segment with its assigned voice/pitch/rate, concatenates via FFmpeg,
+    extracts 30fps RMS curve, and returns updated cues with exact start/end timestamps.
+    """
+    if not req.segments:
+        raise HTTPException(status_code=400, detail="segments list cannot be empty")
+
+    job_id = uuid.uuid4().hex[:10]
+    work_dir = AUDIO_OUTPUT_DIR / f"multi_{job_id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    prov = req.provider.replace("-", "_").lower()
+    segment_files: List[Path] = []
+    updated_cues: List[Dict[str, Any]] = []
+    cur_t = 0.0
+
+    for idx, seg in enumerate(req.segments):
+        text = (seg.text or "").strip()
+        if not text:
+            continue
+
+        seg_ext = "wav" if prov == "indicf5" else "mp3"
+        seg_path = work_dir / f"seg_{idx:03d}.{seg_ext}"
+        seg_voice = seg.voice or req.default_voice or "hi-IN-MadhurNeural"
+
+        seg_ref_audio = seg.ref_audio
+        seg_ref_text = seg.ref_text
+        if prov == "indicf5" and not seg_ref_audio:
+            prompts_dir = Path(__file__).resolve().parent / "prompts"
+            if any(k in (seg_voice + " " + (seg.speaker or "")).lower() for k in ("madhur", "pradeep", "bashkar", "male", "char1", "mar_m")):
+                seg_ref_audio = str(prompts_dir / "MAR_M_WIKI_00001.wav")
+                seg_ref_text = seg_ref_text or "या प्रथाला १९७५ पासून भारतीय दंड संहिता धारा ४२८ व ४२९ च्या अंतर्गत निषिद्ध केले"
+            else:
+                seg_ref_audio = str(prompts_dir / "PAN_F_HAPPY_00001.wav")
+
+        tts_req = TTSRequest(
+            text=text,
+            provider=req.provider,
+            voice=seg_voice,
+            language_code=req.language,
+            rate=seg.rate or "+0%",
+            pitch=seg.pitch or "+0Hz",
+            ref_audio=seg_ref_audio,
+            ref_text=seg_ref_text,
+            speed=req.speed,
+        )
+        # Write directly to seg_path by calling edge_tts or moving synthesized file
+        if prov == "edge_tts":
+            synth_res = await synthesize_edge_tts(
+                text=text,
+                voice=seg_voice if "Neural" in seg_voice else (
+                    "hi-IN-MadhurNeural" if "madhur" in seg_voice.lower() else
+                    "hi-IN-SwaraNeural" if "swara" in seg_voice.lower() else
+                    seg_voice
+                ),
+                output_path=str(seg_path),
+                rate=seg.rate or "+0%",
+                pitch=seg.pitch or "+0Hz",
+            )
+        else:
+            synth_res = await synthesize(tts_req)
+            shutil.move(synth_res["audio_path"], str(seg_path))
+
+        seg_dur = float(synth_res.get("duration") or 0.0)
+        if seg_dur <= 0.0:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(seg_path)],
+                capture_output=True, text=True
+            )
+            if probe.returncode == 0 and probe.stdout.strip():
+                seg_dur = float(probe.stdout.strip())
+        seg_dur = max(0.3, seg_dur)
+
+        segment_files.append(seg_path)
+        start_t = round(cur_t, 2)
+        end_t = round(cur_t + seg_dur, 2)
+        cur_t = end_t
+
+        updated_cues.append({
+            "start": start_t,
+            "end": end_t,
+            "text": text,
+            "title": seg.title or f"Scene {len(updated_cues) + 1}",
+            "speaker": seg.speaker,
+            "voice": seg_voice,
+            "pitch": seg.pitch or "+0Hz",
+            "rate": seg.rate or "+0%",
+            "environment": seg.environment,
+        })
+
+    if not segment_files:
+        raise HTTPException(status_code=400, detail="No valid text segments to synthesize")
+
+    concat_list = work_dir / "concat.txt"
+    concat_list.write_text("\n".join(f"file '{p.resolve()}'" for p in segment_files), encoding="utf-8")
+
+    out_filename = f"studio_multi_{job_id}.mp3"
+    out_audio = AUDIO_OUTPUT_DIR / out_filename
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+            "-i", str(concat_list),
+            "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100", "-ac", "1",
+            str(out_audio)
+        ],
+        check=True, capture_output=True
+    )
+
+    shutil.rmtree(work_dir, ignore_errors=True)
+
+    rms_file = AUDIO_OUTPUT_DIR / f"studio_multi_{job_id}_rms.json"
+    rms_curve = generate_rms(str(out_audio), output_path=str(rms_file), fps=req.fps)
+
+    return {
+        "status": "success",
+        "job_id": job_id,
+        "audio_path": str(out_audio),
+        "stream_url": f"http://{HOST}:{PORT}/audio/{out_filename}",
+        "duration": round(cur_t, 2),
+        "rms_path": str(rms_file),
+        "rms_frame_count": len(rms_curve),
+        "cues": updated_cues,
     }
 
 
@@ -405,12 +642,19 @@ def save_project(req: ProjectSaveRequest):
 class ExportVideoRequest(BaseModel):
     project_name: str
     aspect: str = Field("9:16", description="9:16, 16:9, or 1:1")
-    style: str = Field("tech", description="tech, folk, noir, motion, deep, clean, etc.")
+    style: str = Field("tech", description="tech, folk, noir, motion, deep, clean, gsap, etc.")
     cues: List[Dict[str, Any]]
+    preserve_cue_timing: bool = False
     audio_path: Optional[str] = None
     duration: Optional[float] = None
     fps: int = 30
     quality: str = "1080p"
+    project_id: Optional[str] = None
+    page_name: Optional[str] = None
+    series_tracker: Optional[str] = None
+    cartoon: Optional[CartoonRender] = None
+    use_agy: bool = False
+    agy_account: Optional[str] = None
 
 
 @app.post("/render/export-video")
@@ -423,15 +667,101 @@ def render_export(req: ExportVideoRequest):
             style=req.style,
             cues=req.cues,
             audio_path=req.audio_path,
+            preserve_cue_timing=req.preserve_cue_timing,
             duration=req.duration,
             fps=req.fps,
             quality=req.quality,
-            output_dir=str(RENDERS_DIR)
+            output_dir=str(RENDERS_DIR),
+            project_id=req.project_id,
+            page_name=req.page_name,
+            series_tracker=req.series_tracker,
+            cartoon=req.cartoon,
+            use_agy=req.use_agy,
+            agy_account=req.agy_account,
         )
         res["stream_url"] = f"http://{HOST}:{PORT}/renders/{res['filename']}"
         return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+RENDER_JOBS: Dict[str, Dict[str, Any]] = {}
+
+
+@app.post("/render/export-video-async")
+def render_export_async(req: ExportVideoRequest):
+    """Start non-blocking MP4 render and return job_id for live progress polling."""
+    import threading
+    job_id = uuid.uuid4().hex[:10]
+    RENDER_JOBS[job_id] = {
+        "job_id": job_id,
+        "status": "running",
+        "percent": 2,
+        "step": "queued",
+        "message": "Starting render job...",
+        "error": None,
+        "warning": None,
+        "result": None,
+    }
+
+    def _cb(pct: int, step: str, msg: str):
+        RENDER_JOBS[job_id].update({
+            "percent": max(0, min(100, int(pct))),
+            "step": step,
+            "message": msg,
+        })
+
+    def _run():
+        try:
+            res = export_project_video(
+                project_name=req.project_name,
+                aspect=req.aspect,
+                style=req.style,
+                cues=req.cues,
+                audio_path=req.audio_path,
+                preserve_cue_timing=req.preserve_cue_timing,
+                duration=req.duration,
+                fps=req.fps,
+                quality=req.quality,
+                output_dir=str(RENDERS_DIR),
+                project_id=req.project_id,
+                page_name=req.page_name,
+                series_tracker=req.series_tracker,
+                cartoon=req.cartoon,
+                use_agy=req.use_agy,
+                agy_account=req.agy_account,
+                progress_cb=_cb,
+            )
+            res["stream_url"] = f"http://{HOST}:{PORT}/renders/{res['filename']}"
+            warn = None
+            if res.get("agy_status") == "fallback" and res.get("agy_message"):
+                warn = f"Antigravity fallback used: {res['agy_message'][:180]}"
+            RENDER_JOBS[job_id].update({
+                "status": "done",
+                "percent": 100,
+                "step": "done",
+                "message": f"Rendered {res['filename']} ({res['filesize_mb']} MB)",
+                "warning": warn,
+                "result": res,
+            })
+        except Exception as e:
+            RENDER_JOBS[job_id].update({
+                "status": "error",
+                "step": "error",
+                "message": "Render failed",
+                "error": str(e),
+            })
+
+    threading.Thread(target=_run, daemon=True).start()
+    return {"status": "started", "job_id": job_id}
+
+
+@app.get("/render/progress/{job_id}")
+def get_render_progress(job_id: str):
+    """Poll live render progress percentage and any warnings/errors."""
+    if job_id not in RENDER_JOBS:
+        raise HTTPException(status_code=404, detail="Render job not found")
+    return RENDER_JOBS[job_id]
 
 
 @app.get("/render/jobs")
@@ -530,14 +860,56 @@ class GenerateScriptRequest(BaseModel):
     idea: str = Field(..., description="Topic, theme, or story idea")
     lang: str = Field("bn", description="Language code: bn, en, hi, etc.")
     scenes_count: int = Field(5, description="Number of scenes to generate")
+    provider: Optional[str] = Field("local", description="local or antigravity")
+    account: Optional[str] = Field(None, description="Optional Antigravity account profile")
+    model: Optional[str] = Field(None, description="Optional model override")
 
 
 @app.post("/ai/generate-script")
 def generate_ai_script(req: GenerateScriptRequest):
     """
     Synthesizes a structured multi-scene video script from a prompt/idea.
-    Generates tailored Bengali, Hindi, or English narrative scenes with timing.
+    Uses headless Antigravity (`agy -p`) when provider='antigravity', or local synthesizer.
     """
+    if (req.provider or "").lower() in ("antigravity", "agy", "antigravity (headless)"):
+        try:
+            from tools.agy_runner import run_agy_headless
+            agy_prompt = (
+                f"Generate a {req.scenes_count}-scene short video script in language '{req.lang}' "
+                f"about: {req.idea}\n\n"
+                "Return ONLY valid JSON (no markdown fences) with this exact shape:\n"
+                '{"title": "...", "cues": [{"title": "...", "text": "...", "environment": "living_room|office|street|bedroom_night|cafe_chai", "duration": 4.0}]}'
+            )
+            res = run_agy_headless(prompt=agy_prompt, account=req.account, model=req.model, timeout_sec=60)
+            raw_txt = str(res.get("response") or "").strip()
+            m = re.search(r'\{[\s\S]*\}', raw_txt)
+            if m:
+                parsed = json.loads(m.group(0))
+                raw_list = parsed.get("cues") or []
+                if raw_list:
+                    cues = []
+                    cur_t = 0.0
+                    for i, item in enumerate(raw_list[:req.scenes_count]):
+                        dur = max(2.0, min(8.0, float(item.get("duration") or 4.0)))
+                        cues.append({
+                            "start": round(cur_t, 2),
+                            "end": round(cur_t + dur, 2),
+                            "title": item.get("title") or f"Scene {i + 1}",
+                            "text": item.get("text") or "",
+                            "environment": item.get("environment") or "living_room",
+                        })
+                        cur_t = round(cur_t + dur, 2)
+                    return {
+                        "status": "success",
+                        "provider": "antigravity",
+                        "account": res.get("account"),
+                        "title": parsed.get("title") or req.idea[:35],
+                        "lang": req.lang,
+                        "total_duration": round(cur_t, 2),
+                        "cues": cues,
+                    }
+        except Exception as agy_err:
+            print(f"[AI Script] Headless agy fallback ({agy_err})")
     idea_lower = req.idea.lower()
     lang = req.lang.lower()
 
@@ -654,6 +1026,74 @@ def generate_ai_script(req: GenerateScriptRequest):
         "total_duration": round(current_t, 2),
         "cues": cues
     }
+
+
+class MotionMdRequest(BaseModel):
+    project_name: str = "Untitled Project"
+    cues: List[Dict[str, Any]]
+    aspect: str = "9:16"
+    style: str = "gsap"
+    fps: int = 30
+    audio_path: Optional[str] = None
+
+
+@app.post("/ai/motion-md")
+def build_motion_md(req: MotionMdRequest):
+    """Generate a Motion.md shot-by-shot breakdown for any project."""
+    from tools.motion_md import generate_motion_md
+    md = generate_motion_md(
+        project_name=req.project_name,
+        cues=req.cues,
+        aspect=req.aspect,
+        style=req.style,
+        fps=req.fps,
+        audio_path=req.audio_path,
+    )
+    return {"status": "success", "motion_md": md}
+
+
+class AgyAccountActionRequest(BaseModel):
+    action: str = Field(..., description="add | switch | delete | login")
+    name: str = Field("default", description="Account profile name")
+
+
+class AgyRunRequest(BaseModel):
+    prompt: str = Field(..., description="Prompt to execute via headless agy -p")
+    account: Optional[str] = Field(None, description="Account profile name")
+    model: Optional[str] = Field(None, description="Optional model override")
+    timeout_sec: int = Field(90, description="Execution timeout in seconds")
+
+
+@app.get("/ai/agy/accounts")
+def get_agy_accounts():
+    """List Antigravity CLI availability and configured account profiles."""
+    from tools.agy_runner import list_accounts
+    return list_accounts()
+
+
+@app.post("/ai/agy/accounts")
+def post_agy_accounts(req: AgyAccountActionRequest):
+    """Add, switch, delete, or launch interactive login for an Antigravity account profile."""
+    from tools.agy_runner import manage_account
+    try:
+        return manage_account(req.action, req.name)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/ai/agy/run")
+def post_agy_run(req: AgyRunRequest):
+    """Run a prompt headlessly through Antigravity CLI (`agy -p --output-format json`)."""
+    from tools.agy_runner import run_agy_headless
+    try:
+        return run_agy_headless(
+            prompt=req.prompt,
+            account=req.account,
+            model=req.model,
+            timeout_sec=req.timeout_sec,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Preferences } from '../types';
 import { PROVIDERS } from '../constants';
+import { Palette, KeyRound, Wallet, Bot, Cpu, Database } from 'lucide-react';
 
 interface SettingsPageProps {
   prefs: Preferences;
@@ -18,7 +19,72 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [tab, setTab] = useState<'Appearance' | 'Providers' | 'Usage & budget' | 'AI & script' | 'System' | 'Data'>('Appearance');
   const [sarvamStatus, setSarvamStatus] = useState<string>('Checking key status...');
   const [sarvamKeyInput, setSarvamKeyInput] = useState<string>('');
+  const [deepgramStatus, setDeepgramStatus] = useState<string>('Checking key status...');
+  const [deepgramKeyInput, setDeepgramKeyInput] = useState<string>('');
   const [sessionKeys, setSessionKeys] = useState<Record<string, string>>({});
+  const [agyInfo, setAgyInfo] = useState<{
+    agy_available: boolean;
+    agy_version?: string;
+    active_account: string;
+    accounts: { name: string; is_default: boolean; home_dir: string; initialized: boolean }[];
+  } | null>(null);
+  const [newAgyName, setNewAgyName] = useState<string>('');
+  const [isTestingAgy, setIsTestingAgy] = useState<boolean>(false);
+
+  const loadAgyAccounts = async () => {
+    try {
+      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/ai/agy/accounts`);
+      if (res.ok) setAgyInfo(await res.json());
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (tab === 'AI & script') loadAgyAccounts();
+  }, [tab]);
+
+  const handleAgyAction = async (action: 'add' | 'switch' | 'delete' | 'login', name: string) => {
+    try {
+      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/ai/agy/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, name }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setAgyInfo(data);
+      if (action === 'add') setNewAgyName('');
+      onNotify(
+        action === 'login'
+          ? `Opened Terminal to sign in Antigravity account "${name}"`
+          : `Antigravity account updated (active: ${data.active_account})`
+      );
+    } catch (e: any) {
+      onNotify(`Antigravity account action failed: ${e.message}`);
+    }
+  };
+
+  const handleTestAgyHeadless = async () => {
+    setIsTestingAgy(true);
+    onNotify(`Testing headless agy (${agyInfo?.active_account || 'default'})...`);
+    try {
+      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/ai/agy/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: 'Reply with exactly: AGY_HEADLESS_OK',
+          account: agyInfo?.active_account,
+          timeout_sec: 45,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      onNotify(`✅ Headless agy (${data.account}): ${String(data.response).slice(0, 80)}`);
+    } catch (e: any) {
+      onNotify(`Headless agy test failed: ${e.message}`);
+    } finally {
+      setIsTestingAgy(false);
+    }
+  };
 
   const tabs = ['Appearance', 'Providers', 'Usage & budget', 'AI & script', 'System', 'Data'] as const;
 
@@ -66,6 +132,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     };
     checkKey();
   }, [prefs.sidecar]);
+
+  useEffect(() => {
+    fetch(`${prefs.sidecar.replace(/\/$/, '')}/settings/api-keys`).then((res) => res.json()).then((data) => {
+      setDeepgramStatus(data.deepgram?.configured ? '✓ Deepgram API Key Active' : 'No key detected in sidecar environment.');
+    }).catch(() => setDeepgramStatus('Sidecar unreachable'));
+  }, [prefs.sidecar]);
+
+  const saveDeepgramKey = async () => {
+    const key = deepgramKeyInput.trim();
+    if (!key || key.includes('...')) { onNotify('Please enter your full Deepgram API key'); return; }
+    try {
+      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/settings/api-keys`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'deepgram', api_key: key }) });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Could not save key');
+      setDeepgramKeyInput(''); setDeepgramStatus('✓ Deepgram API Key Active'); onNotify('✅ Deepgram API key saved successfully!');
+    } catch (e: any) { onNotify(`Deepgram key save failed: ${e.message}`); }
+  };
 
   const saveSarvamKey = async () => {
     const key = sarvamKeyInput.trim();
@@ -143,24 +226,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   return (
-    <div className="library select-none">
-      <small className="muted">WORKSPACE / PREFERENCES</small>
-      <h1 style={{ margin: '8px 0 18px' }}>Settings.</h1>
+    <div className="h-full overflow-auto bg-bg select-none">
+      <div className="max-w-[1060px] mx-auto px-6 py-7 flex flex-col gap-6">
+        <div className="flex items-center justify-between border-b border-line pb-4">
+          <div>
+            <h1 className="text-[22px] font-bold tracking-tight text-text">Settings</h1>
+            <p className="text-muted text-[12px] mt-0.5">Configure workspace appearance, voice providers, and headless Antigravity accounts.</p>
+          </div>
+          <span className="text-[11px] text-muted px-2.5 py-1 rounded-md bg-panel border border-line">
+            {tab}
+          </span>
+        </div>
 
-      {/* Tabs */}
-      <div className="settingsnav">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            className={tab === t ? 'active' : ''}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+        <div className="flex flex-col md:flex-row gap-6 items-start">
+          {/* Left Settings Navigation (OpenMotion style) */}
+          <aside className="w-full md:w-[210px] flex-none flex md:flex-col gap-1 overflow-x-auto bg-panel border border-line rounded-xl p-1.5">
+            {([
+              { id: 'Appearance', icon: Palette },
+              { id: 'Providers', icon: KeyRound },
+              { id: 'Usage & budget', icon: Wallet },
+              { id: 'AI & script', icon: Bot },
+              { id: 'System', icon: Cpu },
+              { id: 'Data', icon: Database },
+            ] as const).map(({ id, icon: Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setTab(id)}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[12px] text-left whitespace-nowrap transition-colors border ${
+                    active
+                      ? 'bg-selected text-accent font-semibold border-accent/30'
+                      : 'bg-transparent text-muted hover:text-text hover:bg-hover border-transparent'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 flex-none" />
+                  <span>{id}</span>
+                </button>
+              );
+            })}
+          </aside>
 
-      <div id="settingsContent">
+          <div id="settingsContent" className="flex-1 min-w-0 w-full">
         {/* TAB 1: APPEARANCE */}
         {tab === 'Appearance' && (
           <div>
@@ -169,9 +276,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <p className="muted">Choose how your workspace looks.</p>
               <div className="appearance-grid">
                 {[
-                  ['light', 'Light', '#f8f7fb', '#282334'],
-                  ['dark', 'Dark', '#16151c', '#ddd5f3'],
-                  ['system', 'System', 'linear-gradient(115deg,#f8f7fb 50%,#16151c 50%)', '#9474d7'],
+                  ['light', 'Light', '#f6f7f9', '#0891b2'],
+                  ['dark', 'Dark', '#0b0c10', '#22d3ee'],
+                  ['system', 'System', 'linear-gradient(115deg,#f6f7f9 50%,#0b0c10 50%)', '#22d3ee'],
                 ].map(([id, name, bg, fg]) => (
                   <button
                     key={id}
@@ -301,6 +408,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           onChange={(e) => updateConfig('sarvam', 'model', e.target.value)}
                           placeholder="bulbul:v3"
                         />
+                      </div>
+                    ) : p.id === 'deepgram-flux' ? (
+                      <div>
+                        <label>Deepgram API Key (Flux TTS)</label>
+                        <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                          <input type="password" placeholder="Paste Deepgram API Key" value={deepgramKeyInput} onChange={(e) => setDeepgramKeyInput(e.target.value)} style={{ flex: 1 }} />
+                          <button className="primary" onClick={saveDeepgramKey}>Save & Test</button>
+                        </div>
+                        <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--muted)' }}>{deepgramStatus}</div>
+                        <label style={{ marginTop: '10px' }}>Flux voice model</label>
+                        <input value={c.model || 'flux-ajay-hi'} onChange={(e) => updateConfig('deepgram-flux', 'model', e.target.value)} placeholder="flux-ajay-hi or flux-afsana-bn" />
+                        <p className="muted" style={{ marginTop: '6px' }}>Hindi: flux-ajay-hi · Bengali: flux-afsana-bn. See Deepgram’s Flux voice catalog for all voices.</p>
                       </div>
                     ) : (
                       <div>
@@ -489,7 +608,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 value={prefs.scriptProvider}
                 onChange={(e) => onUpdatePrefs({ scriptProvider: e.target.value })}
               >
-                {['Ollama', 'OpenAI', 'Gemini', 'Anthropic', 'Groq', 'Custom'].map((p) => (
+                {['Antigravity (Headless)', 'Ollama', 'OpenAI', 'Gemini', 'Anthropic', 'Groq', 'Custom'].map((p) => (
                   <option key={p} value={p}>
                     {p}
                   </option>
@@ -521,6 +640,76 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               />
               <p className="muted" style={{ marginTop: '10px' }}>
                 Script generation uses local outline templates or connected LLM provider.
+              </p>
+            </div>
+
+            <div className="optioncard" style={{ marginTop: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <strong>Headless Antigravity (agy) &amp; Accounts</strong>
+                <small className="muted">
+                  {agyInfo?.agy_available ? `● agy ${agyInfo.agy_version || ''} ready` : '○ agy CLI status'}
+                </small>
+              </div>
+
+              <label>Active account profile</label>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
+                <select
+                  value={agyInfo?.active_account || 'default'}
+                  onChange={(e) => handleAgyAction('switch', e.target.value)}
+                  style={{ flex: 1 }}
+                >
+                  {(agyInfo?.accounts || [{ name: 'default', is_default: true, home_dir: '', initialized: true }]).map((a) => (
+                    <option key={a.name} value={a.name}>
+                      {a.name} {a.is_default ? '(Main ~/.gemini)' : a.initialized ? '(Signed in)' : '(Needs login)'}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleAgyAction('login', agyInfo?.active_account || 'default')}
+                >
+                  Sign in / Switch in Terminal
+                </button>
+                {agyInfo?.active_account && agyInfo.active_account !== 'default' && (
+                  <button
+                    type="button"
+                    onClick={() => handleAgyAction('delete', agyInfo.active_account)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+
+              <label>Add new isolated account profile</label>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
+                <input
+                  value={newAgyName}
+                  onChange={(e) => setNewAgyName(e.target.value)}
+                  placeholder="e.g. work, personal, channel2"
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => newAgyName.trim() && handleAgyAction('add', newAgyName.trim())}
+                >
+                  + Add account
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={handleTestAgyHeadless}
+                  disabled={isTestingAgy}
+                >
+                  {isTestingAgy ? 'Running agy -p...' : 'Test headless agy'}
+                </button>
+                <button type="button" onClick={loadAgyAccounts}>
+                  Refresh
+                </button>
+              </div>
+              <p className="muted" style={{ marginTop: '8px' }}>
+                Each profile uses an isolated HOME directory so you can switch between multiple Antigravity accounts without losing your main login.
               </p>
             </div>
           </div>
@@ -592,6 +781,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
         )}
+          </div>
+        </div>
       </div>
     </div>
   );

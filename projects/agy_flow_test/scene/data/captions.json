@@ -1,0 +1,19 @@
+{
+  "duration": 3.0,
+  "aspect": "9:16",
+  "style": "gsap",
+  "brand": "Agy Flow Test",
+  "seriesTracker": "",
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 3.0,
+      "title": "Victoris vs Grand Vitara",
+      "text": "Maruti की नई Victoris लूँ या भरोसेमंद Grand Vitara?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

@@ -17,7 +17,7 @@ export const RailNav: React.FC<RailNavProps> = ({ page, onNavigate }) => {
   ];
 
   return (
-    <nav className="rail w-[68px] flex-none bg-chrome border-r border-line flex flex-col items-center py-3.5 px-1.5 gap-2.5 select-none">
+    <nav className="rail w-[60px] flex-none bg-chrome border-r border-line flex flex-col items-center py-3 px-1.5 gap-1.5 select-none">
       {items.map(({ id, label, icon: Icon }) => {
         const isActive = page === id;
         return (
@@ -25,13 +25,16 @@ export const RailNav: React.FC<RailNavProps> = ({ page, onNavigate }) => {
             key={id}
             title={label}
             onClick={() => onNavigate(id)}
-            className={`nav w-12 h-12 rounded-lg p-1.5 flex flex-col items-center justify-center gap-1 text-[10px] transition-colors ${
+            className={`relative nav w-12 h-11 rounded-md p-1 flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition-all ${
               isActive
-                ? 'text-accent bg-selected font-medium'
-                : 'text-muted hover:text-text hover:bg-hover'
+                ? 'text-accent bg-selected font-semibold border border-accent/30'
+                : 'text-muted hover:text-text hover:bg-hover border border-transparent'
             }`}
           >
-            <Icon className="w-5 h-5 stroke-[1.65]" />
+            {isActive && (
+              <span className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-r bg-accent" />
+            )}
+            <Icon className="w-[18px] h-[18px] stroke-[1.75]" />
             <span>{label}</span>
           </button>
         );

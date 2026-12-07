@@ -32,11 +32,11 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
   const playheadPercent = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
 
   return (
-    <section className="timeline h-[205px] border-t border-line bg-panel p-4 flex flex-col justify-between select-none">
+    <section className="timeline border-t border-line bg-panel p-4 flex flex-col justify-between select-none">
       <div className="sectionhead flex items-center justify-between mb-2">
         <h3 className="text-[14px] font-bold">Timeline</h3>
         <div className="flex items-center gap-3">
-          <small className="text-muted text-[11px]">30 FPS · Hardware Preview</small>
+          <small className="hidden sm:block text-muted text-[11px]">30 FPS</small>
           <button
             onClick={onOpenScriptModal}
             className="text-[11px] bg-button hover:bg-hover px-2.5 py-1 rounded-md text-text transition-colors"
@@ -107,21 +107,24 @@ export const StudioTimeline: React.FC<StudioTimelineProps> = ({
 
           {/* Playhead Marker */}
           <div
-            className="playhead absolute top-0 bottom-0 w-[2px] bg-accent z-10 pointer-events-none transition-all duration-75"
+            className="playhead absolute top-0 bottom-0 w-[1.5px] bg-accent z-10 pointer-events-none transition-all duration-75 shadow-[0_0_8px_rgba(34,211,238,0.6)]"
             style={{ left: `${playheadPercent}%` }}
           >
-            <div className="w-2.5 h-2.5 bg-accent rounded-full -ml-[4px] -mt-[2px] shadow-sm" />
+            <div className="w-2.5 h-2.5 bg-accent rounded-sm rotate-45 -ml-[4.5px] -mt-[3px] shadow-sm" />
           </div>
 
           {/* Ruler */}
-          <div className="ruler flex justify-between text-[10px] text-muted font-mono pt-1">
+          <div className="ruler flex justify-between items-center text-[10px] text-muted font-mono pt-1.5 border-t border-line/60">
             <span>00:00</span>
-            <span>{formatTime(currentTime)}</span>
+            <span>{formatTime(safeDuration * 0.25)}</span>
+            <span className="text-accent font-semibold">{formatTime(currentTime)}</span>
+            <span>{formatTime(safeDuration * 0.75)}</span>
             <span>{formatTime(duration)}</span>
           </div>
 
           {/* Interactive Scrub Bar */}
           <input
+            aria-label="Timeline position"
             type="range"
             min={0}
             max={duration || 1}

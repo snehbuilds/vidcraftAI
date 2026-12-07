@@ -1,0 +1,162 @@
+{
+  "duration": 83.93,
+  "aspect": "9:16",
+  "style": "torque",
+  "brand": "Untitled Video Project",
+  "seriesTracker": "",
+  "comparison": {
+    "entityA": "VICTORIS",
+    "entityB": "GRAND VITARA",
+    "budgetBadge": "COMPARISON",
+    "imagesA": [
+      "assets/veh_a_0.jpg",
+      "assets/veh_a_1.jpg"
+    ],
+    "imagesB": [
+      "assets/veh_b_0.jpg",
+      "assets/veh_b_1.jpg"
+    ]
+  },
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 6.035,
+      "title": "Scene 1",
+      "text": "भाई, 20 लाख रुपये दांव पर हैं! Maruti की नई Victoris लूँ या भरोसेमंद Grand Vitara?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 2,
+      "start": 6.035,
+      "end": 7.298,
+      "title": "Scene 2",
+      "text": "दिमाग का दही हो गया है!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 3,
+      "start": 7.439,
+      "end": 11.509,
+      "title": "Scene 3",
+      "text": "रुक जाइए! पैसा लगाने से पहले यह 1 मिनट का सच जान लीजिए!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 4,
+      "start": 11.93,
+      "end": 16.141,
+      "title": "Scene 4",
+      "text": "सीधा बताइए ना, दोनों के टॉप हाइब्रिड मॉडल में फ़र्क़ क्या है?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 5,
+      "start": 16.421,
+      "end": 23.86,
+      "title": "Scene 5",
+      "text": "देखिए, कीमत लगभग बराबर है। Grand Vitara Alpha Plus Hybrid क़रीब 19.77 लाख की, और Victoris ZXi+ Hybrid 19.99 लाख की।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 6,
+      "start": 24.0,
+      "end": 28.772,
+      "title": "Scene 6",
+      "text": "दोनों में वही दमदार 1490 सीसी हाइब्रिड इंजन है, लेकिन माइलेज में Victoris बाज़ी मार लेती है।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 7,
+      "start": 28.913,
+      "end": 34.808,
+      "title": "Scene 7",
+      "text": "पूरे 28.65 किलोमीटर प्रति लीटर के साथ, जबकि Grand Vitara देती है 27.97।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 8,
+      "start": 35.369,
+      "end": 40.703,
+      "title": "Scene 8",
+      "text": "बस माइलेज का ही फ़र्क़ है? फ़ैमिली की सेफ़्टी का क्या?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 9,
+      "start": 40.983,
+      "end": 49.826,
+      "title": "Scene 9",
+      "text": "यहीं असली गेम बदलता है! Victoris में मिलती है 5-स्टार भारत NCAP रेटिंग, ADAS और बड़ा 10.25-इंच का डिजिटल क्लस्टर,",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 10,
+      "start": 49.826,
+      "end": 54.036,
+      "title": "Scene 10",
+      "text": "जो Grand Vitara में मिसिंग है।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 11,
+      "start": 54.317,
+      "end": 62.457,
+      "title": "Scene 11",
+      "text": "लेकिन अगर आपको रोड पर भौकाल, बोल्ड SUV लुक और Nexa का प्रीमियम एक्सपीरियंस चाहिए, तो Grand Vitara का कोई तोड़ नहीं!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 12,
+      "start": 63.159,
+      "end": 71.58,
+      "title": "Scene 12",
+      "text": "वाह भाई, पूरा कन्फ्यूज़न दूर हो गया! मतलब स्मार्ट टेक और 5-स्टार सेफ़्टी के लिए Victoris, और क्लासी रोड प्रेज़ेंस के लिए Grand Vitara!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 13,
+      "start": 72.001,
+      "end": 77.896,
+      "title": "Scene 13",
+      "text": "बिल्कुल सही! अब आप कमेंट में बताइए, आपकी पसंदीदा कौन सी है?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 14,
+      "start": 78.037,
+      "end": 83.931,
+      "title": "Scene 14",
+      "text": "ऐसी ही बेबाक कार तुलना के लिए Torque Talk Hindi को अभी फ़ॉलो कीजिए!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

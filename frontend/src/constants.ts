@@ -1,6 +1,7 @@
 import { StyleOption, Project } from './types';
 
 export const STYLES: StyleOption[] = [
+  { id: 'gsap', name: 'GSAP Motion (HTML)', icon: '🎞️', color: '#10b981' },
   { id: 'torque', name: 'TorqueTalk automotive', icon: '🏍️', color: '#d6a35f' },
   { id: 'stick', name: 'Stick story', icon: '✳', color: '#ff7043' },
   { id: 'tech', name: 'Tech explainer', icon: '⚡', color: '#425c42' },
@@ -22,6 +23,7 @@ export const STYLES: StyleOption[] = [
 
 export const PROVIDERS = [
   { id: 'sarvam', name: 'Sarvam AI', desc: 'API · Indic voices' },
+  { id: 'deepgram-flux', name: 'Deepgram Flux', desc: 'API · Hindi/Bengali voices' },
   { id: 'edge-tts', name: 'Edge TTS', desc: 'Online · no API key' },
   { id: 'indicf5', name: 'IndicF5', desc: 'Local · voice cloning' },
   { id: 'kokoro', name: 'Kokoro', desc: 'Local · ONNX' },

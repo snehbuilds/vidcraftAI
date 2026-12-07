@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Project, Preferences, Cue } from './types';
 import { DEFAULT_PROJECTS } from './constants';
 import { TopBar } from './components/TopBar';
@@ -12,6 +12,8 @@ import { SettingsPage } from './components/SettingsPage';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ExportModal } from './components/ExportModal';
 import { ScriptEditModal } from './components/ScriptEditModal';
+
+import { generateVoice, renderProject, RenderOptions, RenderProgress } from './videoGeneration';
 
 export const App: React.FC = () => {
   const [page, setPage] = useState<'home' | 'studio' | 'styles' | 'voice' | 'export' | 'settings'>('home');
@@ -53,7 +55,13 @@ export const App: React.FC = () => {
 
   const [activeModal, setActiveModal] = useState<'none' | 'newProject' | 'export' | 'script'>('none');
   const [toast, setToast] = useState<string | null>(null);
-  const [isRenderingVideo, setIsRenderingVideo] = useState<boolean>(false);
+  const renderLock = useRef(false);
+  const [isGeneratingLabVoice, setIsGeneratingLabVoice] = useState(false);
+  const [renderState, setRenderState] = useState<{
+    projectID: string;
+    progress: RenderProgress | null;
+    message?: string;
+  } | null>(null);
 
   useEffect(() => {
     fetch(`${prefs.sidecar.replace(/\/$/, '')}/torque/projects`)
@@ -99,13 +107,19 @@ export const App: React.FC = () => {
   const currentProject = projects[activeProjectIdx] || projects[0];
 
   const handleUpdateCurrentProject = (updated: Partial<Project>) => {
-    setProjects((prev) => {
-      const next = [...prev];
-      const current = next[activeProjectIdx];
-      const voiceChanged = current?.torqueSource && ((updated.voice !== undefined && updated.voice !== current.voice) || (updated.provider !== undefined && updated.provider !== current.provider));
-      next[activeProjectIdx] = { ...current, ...updated, torqueVoiceDirty: updated.torqueVoiceDirty ?? (voiceChanged ? true : current?.torqueVoiceDirty) };
-      return next;
-    });
+    const projectID = currentProject.id;
+    setProjects((previous) => previous.map((project) => {
+      if (project.id !== projectID) return project;
+      const voiceChanged = project.torqueSource && (
+        (updated.voice !== undefined && updated.voice !== project.voice)
+        || (updated.provider !== undefined && updated.provider !== project.provider)
+      );
+      return {
+        ...project,
+        ...updated,
+        torqueVoiceDirty: updated.torqueVoiceDirty ?? (voiceChanged ? true : project.torqueVoiceDirty),
+      };
+    }));
   };
 
   const handleOpenProject = (idx: number) => {
@@ -129,124 +143,47 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleGlobalRenderVideo = async () => {
-    if (!currentProject) return;
-    setIsRenderingVideo(true);
-
-    let audioPath = currentProject.audioLocalPath || currentProject.audioPath || '';
-    let updatedCues = currentProject.cues;
-    let dur = currentProject.cues.at(-1)?.end || 0;
+  const handleRenderVideo = async (options: RenderOptions = { quality: '1080p', fps: 30 }) => {
+    if (renderLock.current) return false;
+    renderLock.current = true;
+    const project = currentProject;
+    const updateProject = (patch: Partial<Project>) => {
+      setProjects((previous) => previous.map((item) => item.id === project.id ? { ...item, ...patch } : item));
+    };
 
     try {
-      if (currentProject.torqueSource) {
-        notify('Rendering TorqueTalk video with its automotive template...');
-        const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/torque/render`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...currentProject.torqueSource, cues: currentProject.cues, provider: currentProject.provider, voice: currentProject.voice, force_voice: !!currentProject.torqueVoiceDirty }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        handleUpdateCurrentProject({ lastRenderUrl: data.stream_url, lastRenderFilename: data.filename, lastRenderSize: data.filesize_mb, torqueVoiceDirty: false });
-        notify(`TorqueTalk video ready: ${data.filename}`);
-        return;
-      }
-      // 1. Synthesize voiceover audio if missing
-      if (!audioPath || !currentProject.audioUrl) {
-        notify('🎙️ Step 1/2: Synthesizing voiceover audio & lip-sync curve...');
-        const fullText = currentProject.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft Story';
-
-        const audioRes = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/pipeline/voice-studio`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: fullText,
-            provider: currentProject.provider || 'edge_tts',
-            voice: currentProject.voice || 'bn-BD-NabanitaNeural',
-            language: currentProject.lang || 'bn',
-            speed: currentProject.speed || 1.0,
-            fps: 30,
-          }),
-        });
-
-        if (audioRes.ok) {
-          const audioData = await audioRes.json();
-          audioPath = audioData.audio_path || '';
-          dur = audioData.duration || dur;
-
-          if (audioData.duration && audioData.duration > 0 && currentProject.cues.length > 0) {
-            const oldTotal = currentProject.cues.at(-1)?.end || 0;
-            if (oldTotal > 0 && Math.abs(oldTotal - audioData.duration) > 0.4) {
-              const scale = audioData.duration / oldTotal;
-              updatedCues = currentProject.cues.map((c) => ({
-                ...c,
-                start: Math.round(c.start * scale * 10) / 10,
-                end: Math.round(c.end * scale * 10) / 10,
-              }));
-            }
-          }
-
-          handleUpdateCurrentProject({
-            audioUrl: audioData.stream_url,
-            audioPath: audioData.audio_path,
-            rmsPath: audioData.rms_path,
-            duration: dur,
-            cues: updatedCues,
-          });
-        }
-      }
-
-      // 2. Render broadcast MP4 video with Apple Silicon VideoToolbox
-      notify('🎬 Step 2/2: Rendering broadcast video with Apple Silicon VideoToolbox...');
-      const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/render/export-video`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          project_name: currentProject.name,
-          aspect: currentProject.aspect || '9:16',
-          style: currentProject.style || 'folk',
-          cues: updatedCues,
-          audio_path: audioPath,
-          duration: dur,
-          fps: 30,
-          quality: '1080p',
-        }),
+      const result = await renderProject(project, prefs.sidecar, options, updateProject, (progress) => {
+        setRenderState({ projectID: project.id, progress });
       });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${res.status}`);
-      }
-
-      const data = await res.json();
-      handleUpdateCurrentProject({
-        lastRenderUrl: data.stream_url,
-        lastRenderFilename: data.filename,
-        lastRenderSize: data.filesize_mb,
-      });
-      notify(`🎉 Success! Video & audio generated: ${data.filename} (${data.filesize_mb} MB)`);
-    } catch (err: any) {
-      console.error(err);
-      notify(`Video render failed: ${err.message}`);
+      setRenderState({ projectID: project.id, progress: null, message: result.warning });
+      notify(result.warning ? `Video ready with a warning: ${result.warning}` : `Video ready: ${result.filename}`);
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setRenderState({ projectID: project.id, progress: null, message });
+      notify(`Video render failed: ${message}`);
+      return false;
     } finally {
-      setIsRenderingVideo(false);
+      renderLock.current = false;
     }
   };
 
+  const projectRender = renderState?.projectID === currentProject.id ? renderState : null;
+  const isRenderingVideo = !!renderState?.progress;
+
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-bg text-text select-none font-sans">
+    <div className="flex flex-col h-dvh w-full overflow-hidden bg-bg text-text select-none font-sans">
       <TopBar
         page={page}
         projectName={currentProject?.name || 'Studio'}
         onNewProject={() => setActiveModal('newProject')}
         onExport={() => setActiveModal('export')}
-        onRenderVideo={handleGlobalRenderVideo}
-        isRenderingVideo={isRenderingVideo}
       />
 
-      <div className="flex flex-1 min-h-0">
+      <div className="app-workspace flex flex-1 min-h-0">
         <RailNav page={page} onNavigate={(p) => setPage(p as any)} />
 
-        <main className="flex-1 min-w-0 overflow-auto">
+        <main className="flex-1 min-w-0 min-h-0 overflow-auto">
           {page === 'home' && (
             <ProjectsPage
               projects={projects}
@@ -257,11 +194,17 @@ export const App: React.FC = () => {
 
           {page === 'studio' && (
             <StudioPage
+              key={currentProject.id}
               project={currentProject}
               onUpdateProject={handleUpdateCurrentProject}
               onNotify={notify}
               sidecarUrl={prefs.sidecar}
               onOpenScriptModal={() => setActiveModal('script')}
+              onRenderVideo={async () => { await handleRenderVideo(); }}
+              isRenderingVideo={isRenderingVideo}
+              renderProgress={projectRender?.progress}
+              renderError={projectRender?.message}
+              onDismissRenderMessage={() => setRenderState((state) => state?.projectID === currentProject.id ? { ...state, message: undefined } : state)}
             />
           )}
 
@@ -282,37 +225,18 @@ export const App: React.FC = () => {
               onUpdateProject={handleUpdateCurrentProject}
               onNavigateSettings={() => setPage('settings')}
               onGenerateVoice={async () => {
+                setIsGeneratingLabVoice(true);
                 notify('Generating speech from Voice Lab with ' + currentProject.provider + '...');
                 try {
-                  const fullText = currentProject.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft';
-                  const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/pipeline/voice-studio`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      text: fullText,
-                      provider: currentProject.provider || 'sarvam',
-                      voice: currentProject.voice || 'Jenny',
-                      language: currentProject.lang || 'en',
-                      speed: currentProject.speed || 1.0,
-                      fps: 30,
-                    }),
-                  });
-                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                  const data = await res.json();
-                  if (data.stream_url) {
-                    handleUpdateCurrentProject({
-                      audioUrl: data.stream_url,
-                      audioPath: data.audio_path,
-                      rmsPath: data.rms_path,
-                      duration: data.duration,
-                    });
-                    notify(`🎉 Voiceover (${data.duration || 0}s) generated & added to timeline!`);
-                  }
+                  handleUpdateCurrentProject(await generateVoice(currentProject, prefs.sidecar));
+                  notify('Voiceover ready on the Studio timeline.');
                 } catch (err: any) {
                   notify(`Voiceover failed: ${err.message}`);
+                } finally {
+                  setIsGeneratingLabVoice(false);
                 }
               }}
-              isGeneratingAudio={false}
+              isGeneratingAudio={isGeneratingLabVoice}
               onNotify={notify}
             />
           )}
@@ -348,7 +272,9 @@ export const App: React.FC = () => {
         <ExportModal
           project={currentProject}
           onClose={() => setActiveModal('none')}
-          onRenderVideo={handleGlobalRenderVideo}
+          onRenderVideo={handleRenderVideo}
+          progress={projectRender?.progress}
+          error={projectRender?.message}
           isRendering={isRenderingVideo}
         />
       )}

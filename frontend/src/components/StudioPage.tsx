@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Project, Cue } from '../types';
+import { generateVoice, RenderProgress } from '../videoGeneration';
+import { SceneJsonDialog } from './SceneJsonDialog';
 import { StudioStoryboard } from './StudioStoryboard';
 import { StudioStage } from './StudioStage';
 import { StudioInspector } from './StudioInspector';
@@ -11,6 +13,11 @@ interface StudioPageProps {
   onNotify: (msg: string) => void;
   sidecarUrl: string;
   onOpenScriptModal: () => void;
+  onRenderVideo: () => Promise<void>;
+  isRenderingVideo: boolean;
+  renderProgress?: RenderProgress | null;
+  renderError?: string;
+  onDismissRenderMessage: () => void;
 }
 
 export const StudioPage: React.FC<StudioPageProps> = ({
@@ -19,33 +26,40 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   onNotify,
   sidecarUrl,
   onOpenScriptModal,
+  onRenderVideo,
+  isRenderingVideo,
+  renderProgress,
+  renderError,
+  onDismissRenderMessage,
 }) => {
+  const [isDirectingScenes, setIsDirectingScenes] = useState(false);
+  const [isSceneJsonOpen, setSceneJsonOpen] = useState(false);
   const [selectedCueIdx, setSelectedCueIdx] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [tab, setTab] = useState<'Visual' | 'Voice' | 'Video/Audio' | 'Script'>('Visual');
-  const [isRenderingVideo, setIsRenderingVideo] = useState(false);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
+  const playbackStartRef = useRef(0);
 
-  const duration = project.cues.at(-1)?.end || 0;
+  const cueEnd = project.cues.at(-1)?.end || 0;
+  const duration = project.cartoon ? Math.max(cueEnd, project.duration || 0) : cueEnd;
   const currentCue = project.cues[selectedCueIdx] || project.cues[0];
 
   // Sync HTML5 Audio element
   useEffect(() => {
-    if (project.audioUrl) {
-      if (!audioRef.current || audioRef.current.src !== project.audioUrl) {
-        audioRef.current = new Audio(project.audioUrl);
-      }
-    } else {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-    }
+    if (!project.audioUrl) return;
+
+    const audio = new Audio(project.audioUrl);
+    audioRef.current = audio;
+
+    return () => {
+      audio.pause();
+      audioRef.current = null;
+    };
   }, [project.audioUrl]);
 
   // Update selected cue when currentTime changes
@@ -65,7 +79,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     }
 
     if (audioRef.current) {
-      audioRef.current.currentTime = Math.min(currentTime, audioRef.current.duration || currentTime);
+      const start = playbackStartRef.current;
+      audioRef.current.currentTime = Math.min(start, audioRef.current.duration || start);
       audioRef.current.play().catch(() => {});
     }
 
@@ -77,7 +92,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
       setCurrentTime((prev) => {
         let nextTime = prev;
-        if (audioRef.current && !audioRef.current.paused) {
+        if (audioRef.current && !audioRef.current.paused && !audioRef.current.ended) {
           nextTime = audioRef.current.currentTime;
         } else {
           nextTime = prev + delta;
@@ -104,6 +119,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     if (isPlaying) {
       setIsPlaying(false);
     } else {
+      playbackStartRef.current = currentTime >= duration ? 0 : currentTime;
       if (currentTime >= duration) setCurrentTime(0);
       setIsPlaying(true);
     }
@@ -124,12 +140,15 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   };
 
   const handleAddScene = () => {
-    const end = duration;
+    const end = cueEnd;
+    const character = project.cartoon?.characters[0];
     const newCue: Cue = {
       start: end,
       end: end + 4,
       text: 'New narration',
       title: 'New scene',
+      character_id: character?.id,
+      speaker: character?.name,
     };
     const newCues = [...project.cues, newCue];
     onUpdateProject({ cues: newCues });
@@ -147,54 +166,11 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
   const handleGenerateVoice = async () => {
     setIsGeneratingAudio(true);
-    const fullText = project.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft';
-    onNotify(`Generating voiceover audio with ${project.provider}...`);
-
+    onNotify('Generating voiceover…');
     try {
-      const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/pipeline/voice-studio`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: fullText,
-          provider: project.provider || 'sarvam',
-          voice: project.voice || 'Jenny',
-          language: project.lang || 'en',
-          speed: project.speed || 1.0,
-          fps: 30,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data.stream_url) {
-        // Automatically sync cue durations to the generated audio duration
-        let updatedCues = project.cues;
-        if (data.duration && data.duration > 0 && project.cues.length > 0) {
-          const oldTotal = project.cues.at(-1)?.end || 0;
-          if (oldTotal > 0 && Math.abs(oldTotal - data.duration) > 0.5) {
-            const scale = data.duration / oldTotal;
-            updatedCues = project.cues.map((c) => ({
-              ...c,
-              start: Math.round(c.start * scale * 10) / 10,
-              end: Math.round(c.end * scale * 10) / 10,
-            }));
-          }
-        }
-
-        onUpdateProject({
-          audioUrl: data.stream_url,
-          audioPath: data.audio_path,
-          rmsPath: data.rms_path,
-          duration: data.duration,
-          cues: updatedCues,
-        });
-        onNotify(`🎉 Voiceover (${data.duration || 0}s) ready! Click 'Generate Video' to render.`);
-        setTab('Video/Audio');
-      }
+      onUpdateProject(await generateVoice(project, sidecarUrl));
+      onNotify('Voiceover ready. Preview it in Studio before rendering.');
+      setTab(project.cartoon ? 'Visual' : 'Video/Audio');
     } catch (e: any) {
       console.error(e);
       onNotify(`Voiceover generation failed: ${e.message}`);
@@ -203,86 +179,24 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     }
   };
 
-  const handleRenderVideo = async () => {
-    setIsRenderingVideo(true);
-
-    let audioPath = project.audioLocalPath || project.audioPath || '';
-    let updatedCues = project.cues;
-    let dur = duration;
-
+  const handleUploadVoice = async (file: File) => {
+    setIsGeneratingAudio(true);
+    onNotify(`Uploading voiceover ${file.name}...`);
     try {
-      if (project.torqueSource) {
-        onNotify('Rendering TorqueTalk video with its automotive template...');
-        const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/torque/render`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...project.torqueSource, cues: project.cues, provider: project.provider, voice: project.voice, force_voice: !!project.torqueVoiceDirty }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        onUpdateProject({ lastRenderUrl: data.stream_url, lastRenderFilename: data.filename, lastRenderSize: data.filesize_mb, torqueVoiceDirty: false });
-        onNotify(`TorqueTalk video ready: ${data.filename}`);
-        setTab('Video/Audio');
-        return;
-      }
-      // 1. Synthesize audio first if not present
-      if (!audioPath || !project.audioUrl) {
-        onNotify('🎙️ Step 1/2: Synthesizing voiceover audio & mouth lip-sync...');
-        const fullText = project.cues.map((c) => c.text).join(' ').trim() || 'Welcome to VidCraft Story';
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('Failed to read audio file'));
+        reader.readAsDataURL(file);
+      });
 
-        const audioRes = await fetch(`${sidecarUrl.replace(/\/$/, '')}/pipeline/voice-studio`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: fullText,
-            provider: project.provider || 'edge_tts',
-            voice: project.voice || 'bn-BD-NabanitaNeural',
-            language: project.lang || 'bn',
-            speed: project.speed || 1.0,
-            fps: 30,
-          }),
-        });
-
-        if (audioRes.ok) {
-          const audioData = await audioRes.json();
-          audioPath = audioData.audio_path || '';
-          dur = audioData.duration || dur;
-
-          if (audioData.duration && audioData.duration > 0 && project.cues.length > 0) {
-            const oldTotal = project.cues.at(-1)?.end || 0;
-            if (oldTotal > 0 && Math.abs(oldTotal - audioData.duration) > 0.4) {
-              const scale = audioData.duration / oldTotal;
-              updatedCues = project.cues.map((c) => ({
-                ...c,
-                start: Math.round(c.start * scale * 10) / 10,
-                end: Math.round(c.end * scale * 10) / 10,
-              }));
-            }
-          }
-
-          onUpdateProject({
-            audioUrl: audioData.stream_url,
-            audioPath: audioData.audio_path,
-            rmsPath: audioData.rms_path,
-            duration: dur,
-            cues: updatedCues,
-          });
-        }
-      }
-
-      // 2. Render broadcast video with Apple Silicon VideoToolbox
-      onNotify('🎬 Step 2/2: Rendering broadcast video with Apple Silicon VideoToolbox...');
-      const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/render/export-video`, {
+      const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/voice/upload`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          project_name: project.name,
-          aspect: project.aspect || '9:16',
-          style: project.style || 'folk',
-          cues: updatedCues,
-          audio_path: audioPath,
-          duration: dur,
+          filename: file.name,
+          data_base64: dataBase64,
           fps: 30,
-          quality: '1080p',
         }),
       });
 
@@ -292,20 +206,41 @@ export const StudioPage: React.FC<StudioPageProps> = ({
       }
 
       const data = await res.json();
+      if (!data.audio_path || !data.stream_url || !(data.duration > 0)) {
+        throw new Error('Choose a playable audio file with a valid duration.');
+      }
+      let updatedCues = project.cues;
+      if (!project.fromSrt && data.duration && data.duration > 0 && project.cues.length > 0) {
+        const oldTotal = project.cues.at(-1)?.end || 0;
+        if (oldTotal > 0 && Math.abs(oldTotal - data.duration) > 0.5) {
+          const scale = data.duration / oldTotal;
+          updatedCues = project.cues.map((c) => ({
+            ...c,
+            start: Math.round(c.start * scale * 10) / 10,
+            end: Math.round(c.end * scale * 10) / 10,
+          }));
+        }
+      }
+
       onUpdateProject({
-        lastRenderUrl: data.stream_url,
-        lastRenderFilename: data.filename,
-        lastRenderSize: data.filesize_mb,
+        audioUrl: data.stream_url,
+        audioPath: data.audio_path,
+        audioLocalPath: data.audio_path,
+        generatedVoiceSignature: undefined,
+        rmsPath: data.rms_path,
+        duration: data.duration,
+        cues: updatedCues,
       });
-      onNotify(`🎉 Video & audio generated: ${data.filename} (${data.filesize_mb} MB)`);
-      setTab('Video/Audio');
+      onNotify(`🎙️ Uploaded ${file.name} (${data.duration || 0}s) & extracted lip-sync!`);
+      setTab(project.cartoon ? 'Visual' : 'Video/Audio');
     } catch (e: any) {
       console.error(e);
-      onNotify(`Video render failed: ${e.message}`);
+      onNotify(`Voice upload failed: ${e.message}`);
     } finally {
-      setIsRenderingVideo(false);
+      setIsGeneratingAudio(false);
     }
   };
+
 
   return (
     <div className="editor">
@@ -321,6 +256,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
       <StudioStage
         project={project}
+        sidecarUrl={sidecarUrl}
         currentCue={currentCue}
         currentTime={currentTime}
         duration={duration}
@@ -329,8 +265,17 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         onPrevScene={() => handleSelectCue(Math.max(0, selectedCueIdx - 1))}
         onNextScene={() => handleSelectCue(Math.min(project.cues.length - 1, selectedCueIdx + 1))}
         onUpdateProject={onUpdateProject}
-        onRenderVideo={handleRenderVideo}
+        onRenderVideo={onRenderVideo}
         isRenderingVideo={isRenderingVideo}
+        renderProgress={renderProgress}
+        renderError={renderError}
+        onDismissError={onDismissRenderMessage}
+        onPasteSceneJson={() => setSceneJsonOpen(true)}
+        isDirectingScenes={isDirectingScenes}
+        onOpenSceneTools={() => {
+          setTab('Visual');
+          document.getElementById('studio-inspector')?.scrollIntoView({ block: 'nearest' });
+        }}
       />
 
       <StudioInspector
@@ -341,13 +286,28 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         onUpdateProject={onUpdateProject}
         onUpdateCue={handleUpdateCue}
         onGenerateVoice={handleGenerateVoice}
-        onRenderVideo={handleRenderVideo}
+        onUploadVoice={handleUploadVoice}
+        onRenderVideo={onRenderVideo}
         onOpenScriptModal={onOpenScriptModal}
         isRenderingVideo={isRenderingVideo}
         isGeneratingAudio={isGeneratingAudio}
         sidecarUrl={sidecarUrl}
         onNotify={onNotify}
+        onPasteSceneJson={() => setSceneJsonOpen(true)}
+        isDirectingScenes={isDirectingScenes}
+        onDirectingChange={setIsDirectingScenes}
       />
+
+      {isSceneJsonOpen && project.cartoon && <SceneJsonDialog
+        project={project} cartoon={project.cartoon} sidecarUrl={sidecarUrl}
+        onClose={() => setSceneJsonOpen(false)}
+        onApply={(cartoon) => {
+          onUpdateProject({ cartoon });
+          setSceneJsonOpen(false);
+          setTab('Visual');
+          onNotify('Scene JSON applied.');
+        }}
+      />}
 
       <StudioTimeline
         cues={project.cues}
