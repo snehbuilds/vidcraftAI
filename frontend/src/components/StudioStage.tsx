@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Project, Cue } from '../types';
 import { hasCurrentCartoonPlan } from '../cartoon';
 import { hasCurrentVoiceover } from '../videoGeneration';
 import { CartoonPreview } from './CartoonScenes';
 import { STYLES } from '../constants';
 import { StickmanPreview } from './StickmanPreview';
-import { SkipBack, Play, Pause, SkipForward, Sparkles, Download, CheckCircle2, AlertTriangle, FileJson, X } from 'lucide-react';
+import { SkipBack, Play, Pause, SkipForward, Sparkles, CheckCircle2, AlertTriangle, FileJson, X, Grid } from 'lucide-react';
 
 interface StudioStageProps {
   project: Project;
@@ -15,6 +15,9 @@ interface StudioStageProps {
   duration: number;
   isPlaying: boolean;
   onTogglePlay: () => void;
+  onTimeSync?: (time: number) => void;
+  onPlaybackEnded?: () => void;
+  onPreviewModeChange?: (mode: 'template' | 'rendered') => void;
   onPrevScene: () => void;
   onNextScene: () => void;
   onUpdateProject: (updated: Partial<Project>) => void;
@@ -36,6 +39,9 @@ export const StudioStage: React.FC<StudioStageProps> = ({
   duration,
   isPlaying,
   onTogglePlay,
+  onTimeSync,
+  onPlaybackEnded,
+  onPreviewModeChange,
   onPrevScene,
   onNextScene,
   onUpdateProject,
@@ -48,6 +54,8 @@ export const StudioStage: React.FC<StudioStageProps> = ({
   onPasteSceneJson,
   onOpenSceneTools,
 }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [showSafeZones, setShowSafeZones] = useState(false);
   const [previewMode, setPreviewMode] = useState<'template' | 'rendered'>(() => {
     return project.lastRenderUrl ? 'rendered' : 'template';
   });
@@ -56,8 +64,33 @@ export const StudioStage: React.FC<StudioStageProps> = ({
   useEffect(() => {
     if (project.lastRenderUrl) {
       setPreviewMode('rendered');
+      onPreviewModeChange?.('rendered');
+    } else {
+      onPreviewModeChange?.('template');
     }
   }, [project.lastRenderUrl]);
+
+  // Keep rendered <video> play/pause synced with Studio playbar
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || previewMode !== 'rendered') return;
+    if (isPlaying) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }, [isPlaying, previewMode, project.lastRenderUrl]);
+
+  // Seek rendered <video> when user scrubs or jumps scenes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || previewMode !== 'rendered') return;
+    if (Math.abs(video.currentTime - currentTime) > 0.2) {
+      try {
+        video.currentTime = currentTime;
+      } catch {}
+    }
+  }, [currentTime, previewMode]);
 
   const cartoonPlan = project.cartoon?.plan;
   const cartoonReady = hasCurrentCartoonPlan(project);
@@ -86,7 +119,10 @@ export const StudioStage: React.FC<StudioStageProps> = ({
             <div className="flex bg-field p-0.5 rounded-lg border border-line text-[11px]">
               {!project.torqueSource && <button
                 type="button"
-                onClick={() => setPreviewMode('template')}
+                onClick={() => {
+                  setPreviewMode('template');
+                  onPreviewModeChange?.('template');
+                }}
                 className={`px-2.5 py-1 rounded transition-colors ${
                   previewMode === 'template'
                     ? 'bg-selected text-accent font-bold shadow-sm'
@@ -97,7 +133,10 @@ export const StudioStage: React.FC<StudioStageProps> = ({
               </button>}
               <button
                 type="button"
-                onClick={() => setPreviewMode('rendered')}
+                onClick={() => {
+                  setPreviewMode('rendered');
+                  onPreviewModeChange?.('rendered');
+                }}
                 className={`px-2.5 py-1 rounded transition-colors flex items-center gap-1.5 ${
                   previewMode === 'rendered'
                     ? 'bg-accent text-on-accent font-bold shadow-sm'
@@ -120,6 +159,21 @@ export const StudioStage: React.FC<StudioStageProps> = ({
             className="scene-paste-toolbar">
             <FileJson className="h-4 w-4 shrink-0" /> Paste scene JSON
           </button>}
+          <button
+            type="button"
+            onClick={() => setShowSafeZones((v) => !v)}
+            title="Toggle platform safe-zone guides"
+            aria-pressed={showSafeZones}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] border transition-colors ${
+              showSafeZones
+                ? 'border-accent bg-selected text-accent font-semibold'
+                : 'border-line bg-field text-muted hover:text-text'
+            }`}
+          >
+            <Grid className="w-3 h-3" />
+            Safe Zones
+          </button>
+
           <select
             aria-label="Aspect ratio"
             value={project.aspect}
@@ -189,28 +243,31 @@ export const StudioStage: React.FC<StudioStageProps> = ({
 
       {/* Viewport Screen */}
       <div className="viewport studio-viewport flex-1 flex items-center justify-center min-h-0 relative" data-aspect={project.aspect}>
-        {/* Rendered MP4 Video Mode */}
+        {/* Rendered MP4 Video Mode (Single unified transport via Studio Playbar & Timeline) */}
         {previewMode === 'rendered' && project.lastRenderUrl ? (
           <div
-            className="studio-frame relative rounded-xl overflow-hidden shadow-2xl bg-black border border-line flex flex-col justify-center items-center"
+            onClick={onTogglePlay}
+            className="studio-frame relative rounded-xl overflow-hidden shadow-2xl bg-black border border-line flex flex-col justify-center items-center cursor-pointer group"
           >
             <video
-              controls
-              autoPlay
-              loop
+              ref={videoRef}
               playsInline
               src={project.lastRenderUrl}
+              onTimeUpdate={() => {
+                if (videoRef.current && isPlaying) {
+                  onTimeSync?.(videoRef.current.currentTime);
+                }
+              }}
+              onEnded={() => onPlaybackEnded?.()}
               className="w-full h-full object-contain"
             />
-            <div className="absolute top-3 right-3 flex items-center gap-2 z-10 pointer-events-auto">
-              <a
-                href={project.lastRenderUrl}
-                download={project.lastRenderFilename || 'rendered_video.mp4'}
-                className="bg-black/75 hover:bg-black text-white text-[11px] font-bold py-1 px-2.5 rounded-lg border border-white/20 backdrop-blur-md flex items-center gap-1 shadow-lg transition-all"
-              >
-                <Download className="w-3 h-3" /> Download MP4
-              </a>
-            </div>
+            {!isPlaying && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                <div className="w-12 h-12 rounded-full bg-black/70 border border-white/20 flex items-center justify-center text-white">
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                </div>
+              </div>
+            )}
           </div>
         ) : project.cartoon ? (
           cartoonReady
@@ -275,8 +332,33 @@ export const StudioStage: React.FC<StudioStageProps> = ({
 
             <div className="studio-preview-copy">
               {currentCue?.title && <div className="videotitle">{currentCue.title}</div>}
-              {isSubtitleActive && <div className="subtitle">{currentCue?.text}</div>}
+              {isSubtitleActive && currentCue?.text && (
+                <div className="subtitle">
+                  {project.captions?.kinetic !== false ? (() => {
+                    const words = currentCue.text.trim().split(/\s+/);
+                    const cueDur = Math.max(0.1, currentCue.end - currentCue.start);
+                    const progress = Math.min(1, Math.max(0, (currentTime - currentCue.start) / cueDur));
+                    const activeWordIdx = Math.min(words.length - 1, Math.floor(progress * words.length));
+                    return words.map((w, wi) => (
+                      <span
+                        key={wi}
+                        className={wi === activeWordIdx ? 'text-accent font-bold' : wi < activeWordIdx ? 'text-white' : 'text-white/75'}
+                      >
+                        {w}{wi < words.length - 1 ? ' ' : ''}
+                      </span>
+                    ));
+                  })() : currentCue.text}
+                </div>
+              )}
             </div>
+
+            {showSafeZones && (
+              <div className="absolute inset-0 pointer-events-none z-20">
+                <div className="absolute inset-x-[8%] top-[12%] bottom-[20%] border border-dashed border-accent/60 rounded" />
+                <div className="absolute left-1/2 top-0 bottom-0 w-px bg-accent/25" />
+                <div className="absolute top-1/2 left-0 right-0 h-px bg-accent/25" />
+              </div>
+            )}
           </div>
         )}
       </div>

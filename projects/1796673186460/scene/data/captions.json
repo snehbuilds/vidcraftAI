@@ -1,0 +1,136 @@
+{
+  "duration": 62.51,
+  "aspect": "9:16",
+  "style": "torque",
+  "brand": "Himalayan 450 vs Himalayan 750",
+  "seriesTracker": "",
+  "comparison": {
+    "entityA": "HIMALAYAN 450",
+    "entityB": "HIMALAYAN 750",
+    "budgetBadge": "COMPARISON",
+    "imagesA": [],
+    "imagesB": []
+  },
+  "captions": [
+    {
+      "id": 1,
+      "start": 0.0,
+      "end": 5.0,
+      "title": "Scene 1",
+      "text": "हिमालयन 450 या नई हिमालयन 750? क्या बड़ी बाइक ही बेहतर है?",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 2,
+      "start": 5.0,
+      "end": 10.0,
+      "title": "Scene 2",
+      "text": "450 में मिलता है 452 सीसी का सिंगल सिलेंडर इंजन।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 3,
+      "start": 10.0,
+      "end": 15.0,
+      "title": "Scene 3",
+      "text": "लगभग 40 पीएस पावर और 40 न्यूटन मीटर टॉर्क।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 4,
+      "start": 15.0,
+      "end": 20.0,
+      "title": "Scene 4",
+      "text": "वहीं 750 में है 743 सीसी का पैरेलल ट्विन इंजन।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 5,
+      "start": 20.0,
+      "end": 25.0,
+      "title": "Scene 5",
+      "text": "55 पीएस पावर और 63 न्यूटन मीटर टॉर्क। हाईवे पर ज्यादा दमदार!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 6,
+      "start": 25.0,
+      "end": 30.0,
+      "title": "Scene 6",
+      "text": "लेकिन वजन में 450 है 196 किलो, जबकि 750 है 224 किलो।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 7,
+      "start": 30.0,
+      "end": 35.0,
+      "title": "Scene 7",
+      "text": "450 का 21 इंच फ्रंट व्हील ऑफ-रोडिंग में बेहतर विकल्प है।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 8,
+      "start": 35.0,
+      "end": 40.0,
+      "title": "Scene 8",
+      "text": "750 में मिलता है क्रूज कंट्रोल, कॉर्नरिंग एबीएस और ट्रैक्शन कंट्रोल।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 9,
+      "start": 40.0,
+      "end": 45.0,
+      "title": "Scene 9",
+      "text": "नई 750 की शुरुआती एक्स-शोरूम कीमत है 4 लाख 89 हजार रुपये।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 10,
+      "start": 45.0,
+      "end": 50.0,
+      "title": "Scene 10",
+      "text": "कम बजट और मुश्किल पहाड़ी रास्तों के लिए 450 ज्यादा समझदार विकल्प है।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 11,
+      "start": 50.0,
+      "end": 55.0,
+      "title": "Scene 11",
+      "text": "लंबी हाईवे राइड और सामान के साथ टूरिंग करनी है? तो 750 चुन सकते हैं।",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    },
+    {
+      "id": 12,
+      "start": 55.0,
+      "end": 60.0,
+      "title": "Scene 12",
+      "text": "आपकी पसंद कौन सी है? 450 या 750? कमेंट करें और टॉर्कटॉक हिंदी को फॉलो करें!",
+      "speaker": null,
+      "environment": null,
+      "ai_bg": null
+    }
+  ]
+}

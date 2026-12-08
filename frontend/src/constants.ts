@@ -64,6 +64,21 @@ export const OTHER_LANGUAGES = [
   ['or', 'ଓ', 'ଓଡ଼ିଆ', 'Odia'],
 ];
 
+export function getDefaultVoice(provider: string, lang: string): string {
+  const normProvider = (provider || 'edge-tts').replace('edge_tts', 'edge-tts');
+  if (normProvider === 'deepgram-flux') {
+    if (lang === 'hi') return 'flux-ajay-hi';
+    if (lang === 'bn') return 'flux-afsana-bn';
+    return 'flux-rohan-en';
+  }
+  if (normProvider === 'edge-tts') {
+    if (lang === 'bn') return 'bn-BD-NabanitaNeural';
+    if (lang === 'hi') return 'hi-IN-MadhurNeural';
+    return 'en-US-JennyNeural';
+  }
+  return VOICES[lang]?.[0] || VOICES.en[0];
+}
+
 export const DEFAULT_PROJECTS: Project[] = [
   {
     id: 'stickman-demo',

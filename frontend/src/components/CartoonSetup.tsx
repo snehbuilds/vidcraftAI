@@ -11,6 +11,7 @@ interface CartoonSetupProps {
   aspect: Project['aspect'];
   accounts: string[];
   account: string;
+  initialTopic?: string;
   onAccountChange: (account: string) => void;
   onCreate: (title: string, cues: Cue[], cartoon: CartoonProject) => void;
 }
@@ -19,7 +20,7 @@ const field = 'bg-field border border-line rounded-md px-2 py-1.5 text-xs';
 const labels = { storybook: 'Storybook', ink: 'Ink sketch', chibi: 'Chibi' };
 const startCharacter = { name: '', role: '', skin: '#af7150', outfit: '#536d87', voice: 'bn-BD-NabanitaNeural', hair: 'short' } as const;
 
-export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account, onAccountChange, onCreate }: CartoonSetupProps) {
+export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account, initialTopic, onAccountChange, onCreate }: CartoonSetupProps) {
   const [custom, setCustom] = useState<CartoonCharacter[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(CARTOON_CAST_STORAGE_KEY) || '[]');
@@ -29,7 +30,7 @@ export function CartoonSetup({ sidecarUrl, name, lang, aspect, accounts, account
   const [selected, setSelected] = useState<string[]>(['mili', 'emon']);
   const [characterDraft, setCharacterDraft] = useState<Omit<CartoonCharacter, 'id'>>(startCharacter);
   const [adding, setAdding] = useState(false);
-  const [topic, setTopic] = useState('');
+  const [topic, setTopic] = useState(initialTopic || '');
   const [seconds, setSeconds] = useState(30);
   const [look, setLook] = useState<CartoonProject['look']>('storybook');
   const [model, setModel] = useState('');

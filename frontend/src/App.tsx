@@ -24,13 +24,13 @@ export const App: React.FC = () => {
       const stored = localStorage.getItem('atelier-projects');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {}
     return DEFAULT_PROJECTS;
   });
 
-  const [activeProjectIdx, setActiveProjectIdx] = useState<number>(0);
+  const [activeProjectIdx, setActiveProjectIdx] = useState<number | null>(null);
   const [prefs, setPrefs] = useState<Preferences>(() => {
     const def: Preferences = {
       theme: 'dark',
@@ -64,6 +64,9 @@ export const App: React.FC = () => {
     progress: RenderProgress | null;
     message?: string;
   } | null>(null);
+  const [historyMap, setHistoryMap] = useState<
+    Record<string, { past: Project[]; future: Project[] }>
+  >({});
 
   useEffect(() => {
     fetch(`${prefs.sidecar.replace(/\/$/, '')}/torque/projects`)
@@ -106,22 +109,90 @@ export const App: React.FC = () => {
     }, 2800);
   };
 
-  const currentProject = projects[activeProjectIdx] || projects[0];
+  const currentProject: Project | null =
+    activeProjectIdx !== null ? projects[activeProjectIdx] ?? null : null;
 
-  const handleUpdateCurrentProject = (updated: Partial<Project>) => {
+  const handleUpdateCurrentProject = (updated: Partial<Project>, recordHistory = true) => {
+    if (!currentProject) return;
     const projectID = currentProject.id;
-    setProjects((previous) => previous.map((project) => {
-      if (project.id !== projectID) return project;
-      const voiceChanged = project.torqueSource && (
-        (updated.voice !== undefined && updated.voice !== project.voice)
-        || (updated.provider !== undefined && updated.provider !== project.provider)
-      );
-      return {
-        ...project,
-        ...updated,
-        torqueVoiceDirty: updated.torqueVoiceDirty ?? (voiceChanged ? true : project.torqueVoiceDirty),
-      };
+    const snapshot = currentProject;
+    if (recordHistory) {
+      setHistoryMap((prev) => {
+        const entry = prev[projectID] || { past: [], future: [] };
+        return {
+          ...prev,
+          [projectID]: {
+            past: [...entry.past.slice(-29), snapshot],
+            future: [],
+          },
+        };
+      });
+    }
+    setProjects((previous) => {
+      const next = previous.map((project) => {
+        if (project.id !== projectID) return project;
+        const voiceChanged =
+          project.torqueSource &&
+          ((updated.voice !== undefined && updated.voice !== project.voice) ||
+            (updated.provider !== undefined && updated.provider !== project.provider));
+        return {
+          ...project,
+          ...updated,
+          torqueVoiceDirty:
+            updated.torqueVoiceDirty ?? (voiceChanged ? true : project.torqueVoiceDirty),
+        };
+      });
+      try {
+        localStorage.setItem('atelier-projects', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const projectHistory = currentProject ? historyMap[currentProject.id] : undefined;
+  const canUndo = !!projectHistory?.past.length;
+  const canRedo = !!projectHistory?.future.length;
+
+  const handleUndo = () => {
+    if (!currentProject || !projectHistory?.past.length) return;
+    const previousState = projectHistory.past[projectHistory.past.length - 1];
+    const nextPast = projectHistory.past.slice(0, -1);
+    setHistoryMap((prev) => ({
+      ...prev,
+      [currentProject.id]: {
+        past: nextPast,
+        future: [currentProject, ...(prev[currentProject.id]?.future || [])].slice(0, 30),
+      },
     }));
+    setProjects((prev) => {
+      const next = prev.map((p) => (p.id === currentProject.id ? previousState : p));
+      try {
+        localStorage.setItem('atelier-projects', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    notify('Undo');
+  };
+
+  const handleRedo = () => {
+    if (!currentProject || !projectHistory?.future.length) return;
+    const nextState = projectHistory.future[0];
+    const nextFuture = projectHistory.future.slice(1);
+    setHistoryMap((prev) => ({
+      ...prev,
+      [currentProject.id]: {
+        past: [...(prev[currentProject.id]?.past || []), currentProject].slice(-30),
+        future: nextFuture,
+      },
+    }));
+    setProjects((prev) => {
+      const next = prev.map((p) => (p.id === currentProject.id ? nextState : p));
+      try {
+        localStorage.setItem('atelier-projects', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    notify('Redo');
   };
 
   const handleOpenProject = (idx: number) => {
@@ -136,6 +207,18 @@ export const App: React.FC = () => {
     notify(`Created project: ${newProj.name}`);
   };
 
+  const handleDeleteProject = (idx: number) => {
+    const target = projects[idx];
+    setProjects((prev) => prev.filter((_, i) => i !== idx));
+    setActiveProjectIdx((prevIdx) => {
+      if (prevIdx === null) return null;
+      if (prevIdx === idx) return null;
+      if (prevIdx > idx) return prevIdx - 1;
+      return prevIdx;
+    });
+    if (target) notify(`Deleted project: ${target.name}`);
+  };
+
   const handleCheckSidecar = async () => {
     try {
       const res = await fetch(`${prefs.sidecar.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(4000) });
@@ -145,8 +228,24 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleGenerateVoiceForCurrentProject = async () => {
+    if (!currentProject) return false;
+    setIsGeneratingLabVoice(true);
+    notify(`Generating speech with ${currentProject.provider}...`);
+    try {
+      handleUpdateCurrentProject(await generateVoice(currentProject, prefs.sidecar));
+      notify('Voiceover ready on the Studio timeline.');
+      return true;
+    } catch (err: any) {
+      notify(`Voiceover failed: ${err.message}`);
+      return false;
+    } finally {
+      setIsGeneratingLabVoice(false);
+    }
+  };
+
   const handleRenderVideo = async (options: RenderOptions = { quality: '1080p', fps: 30 }) => {
-    if (renderLock.current) return false;
+    if (!currentProject || renderLock.current) return false;
     renderLock.current = true;
     const project = currentProject;
     const updateProject = (patch: Partial<Project>) => {
@@ -170,14 +269,16 @@ export const App: React.FC = () => {
     }
   };
 
-  const projectRender = renderState?.projectID === currentProject.id ? renderState : null;
+  const projectRender = currentProject && renderState?.projectID === currentProject.id ? renderState : null;
   const isRenderingVideo = !!renderState?.progress;
 
   return (
     <div className="flex flex-col h-dvh w-full overflow-hidden bg-bg text-text select-none font-sans">
       <TopBar
         page={page}
-        projectName={currentProject?.name || 'Studio'}
+        projectName={currentProject ? currentProject.name : 'No project open'}
+        canExport={!!currentProject}
+        renderProgress={renderState?.progress || null}
         onNewProject={() => setActiveModal('newProject')}
         onExport={() => setActiveModal('export')}
       />
@@ -191,23 +292,60 @@ export const App: React.FC = () => {
               projects={projects}
               onOpenProject={handleOpenProject}
               onNewProject={() => setActiveModal('newProject')}
+              onDeleteProject={handleDeleteProject}
             />
           )}
 
           {page === 'studio' && (
-            <StudioPage
-              key={currentProject.id}
-              project={currentProject}
-              onUpdateProject={handleUpdateCurrentProject}
-              onNotify={notify}
-              sidecarUrl={prefs.sidecar}
-              onOpenScriptModal={() => setActiveModal('script')}
-              onRenderVideo={async () => { await handleRenderVideo(); }}
-              isRenderingVideo={isRenderingVideo}
-              renderProgress={projectRender?.progress}
-              renderError={projectRender?.message}
-              onDismissRenderMessage={() => setRenderState((state) => state?.projectID === currentProject.id ? { ...state, message: undefined } : state)}
-            />
+            currentProject ? (
+              <StudioPage
+                key={currentProject.id}
+                project={currentProject}
+                onUpdateProject={handleUpdateCurrentProject}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onNotify={notify}
+                sidecarUrl={prefs.sidecar}
+                onOpenScriptModal={() => setActiveModal('script')}
+                onRenderVideo={async () => { await handleRenderVideo(); }}
+                isRenderingVideo={isRenderingVideo}
+                renderProgress={projectRender?.progress}
+                renderError={projectRender?.message}
+                onDismissRenderMessage={() => setRenderState((state) => state?.projectID === currentProject.id ? { ...state, message: undefined } : state)}
+              />
+            ) : (
+              <div className="h-full w-full flex items-center justify-center bg-bg p-6">
+                <div className="max-w-md w-full rounded-xl border border-line bg-panel p-8 text-center flex flex-col items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl border border-line bg-field flex items-center justify-center text-accent text-xl font-bold">
+                    ▶
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-text">No project open in Studio</h2>
+                    <p className="text-xs text-muted mt-1.5 leading-relaxed">
+                      Create a new video project or open an existing project from your workspace to start editing.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal('newProject')}
+                      className="h-9 px-4 rounded-md bg-accent text-on-accent hover:bg-accent-hover text-xs font-semibold border-0"
+                    >
+                      Create New Project
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPage('home')}
+                      className="h-9 px-4 rounded-md bg-button text-text hover:bg-hover border border-line text-xs font-medium"
+                    >
+                      Select Existing Project
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
           )}
 
           {page === 'styles' && (
@@ -224,26 +362,44 @@ export const App: React.FC = () => {
           {page === 'scenes' && <SceneLibraryPage />}
 
           {page === 'voice' && (
-            <VoiceLabPage
-              project={currentProject}
-              prefs={prefs}
-              onUpdateProject={handleUpdateCurrentProject}
-              onNavigateSettings={() => setPage('settings')}
-              onGenerateVoice={async () => {
-                setIsGeneratingLabVoice(true);
-                notify('Generating speech from Voice Lab with ' + currentProject.provider + '...');
-                try {
-                  handleUpdateCurrentProject(await generateVoice(currentProject, prefs.sidecar));
-                  notify('Voiceover ready on the Studio timeline.');
-                } catch (err: any) {
-                  notify(`Voiceover failed: ${err.message}`);
-                } finally {
-                  setIsGeneratingLabVoice(false);
-                }
-              }}
-              isGeneratingAudio={isGeneratingLabVoice}
-              onNotify={notify}
-            />
+            currentProject ? (
+              <VoiceLabPage
+                project={currentProject}
+                prefs={prefs}
+                onUpdateProject={handleUpdateCurrentProject}
+                onNavigateSettings={() => setPage('settings')}
+                onGenerateVoice={async () => {
+                  await handleGenerateVoiceForCurrentProject();
+                }}
+                isGeneratingAudio={isGeneratingLabVoice}
+                onNotify={notify}
+              />
+            ) : (
+              <div className="h-full w-full flex items-center justify-center bg-bg p-6">
+                <div className="max-w-md w-full rounded-xl border border-line bg-panel p-8 text-center flex flex-col items-center gap-4">
+                  <h2 className="text-base font-bold text-text">No project selected</h2>
+                  <p className="text-xs text-muted leading-relaxed">
+                    Create a new project or select an existing project before configuring Voice Lab.
+                  </p>
+                  <div className="flex items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal('newProject')}
+                      className="h-9 px-4 rounded-md bg-accent text-on-accent hover:bg-accent-hover text-xs font-semibold border-0"
+                    >
+                      Create New Project
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPage('home')}
+                      className="h-9 px-4 rounded-md bg-button text-text hover:bg-hover border border-line text-xs font-medium"
+                    >
+                      Select Project
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
           )}
 
           {page === 'export' && (
@@ -270,21 +426,28 @@ export const App: React.FC = () => {
           onClose={() => setActiveModal('none')}
           onCreateProject={handleCreateProject}
           sidecarUrl={prefs.sidecar}
+          prefs={prefs}
         />
       )}
 
-      {activeModal === 'export' && (
+      {activeModal === 'export' && currentProject && (
         <ExportModal
           project={currentProject}
           onClose={() => setActiveModal('none')}
           onRenderVideo={handleRenderVideo}
+          onGenerateVoice={handleGenerateVoiceForCurrentProject}
+          isGeneratingVoice={isGeneratingLabVoice}
+          onOpenStudioVisual={() => {
+            setActiveModal('none');
+            setPage('studio');
+          }}
+          isRendering={isRenderingVideo}
           progress={projectRender?.progress}
           error={projectRender?.message}
-          isRendering={isRenderingVideo}
         />
       )}
 
-      {activeModal === 'script' && (
+      {activeModal === 'script' && currentProject && (
         <ScriptEditModal
           project={currentProject}
           onClose={() => setActiveModal('none')}

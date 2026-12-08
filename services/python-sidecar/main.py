@@ -787,6 +787,138 @@ class GenerateSceneRequest(BaseModel):
     style_hint: Optional[str] = "warm detailed illustration, 8k quality, cinematic lighting, vertical 9:16 background scenery, clean empty room without people"
 
 
+class MediaUploadRequest(BaseModel):
+    filename: str
+    data_base64: str
+
+
+class FindImageRequest(BaseModel):
+    query: str
+    aspect: str = Field("9:16", description="9:16, 16:9, or 1:1")
+
+
+@app.post("/media/upload")
+def upload_media_image(req: MediaUploadRequest):
+    """Save an uploaded image to AI_SCENES_DIR so Chrome CDP and Studio can load it via HTTP."""
+    import base64
+    import uuid
+
+    raw = req.data_base64.split(",", 1)[1] if "," in req.data_base64 else req.data_base64
+    try:
+        data = base64.b64decode(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 image: {exc}")
+
+    ext = Path(req.filename).suffix.lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+        ext = ".jpg"
+
+    filename = f"upload_{uuid.uuid4().hex[:10]}{ext}"
+    file_full = AI_SCENES_DIR / filename
+    file_full.write_bytes(data)
+
+    return {
+        "status": "success",
+        "filename": filename,
+        "local_path": str(file_full),
+        "stream_url": f"http://{HOST}:{PORT}/ai/scenes/{filename}",
+    }
+
+
+@app.post("/ai/find-image")
+def find_and_download_image(req: FindImageRequest):
+    """Search the web for a real image matching query, download it locally, and return its stream_url."""
+    import json
+    import re
+    import ssl
+    import urllib.parse
+    import urllib.request
+    import uuid
+
+    query = req.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query is required.")
+
+    ssl_ctx = ssl.create_default_context()
+    ssl_ctx.check_hostname = False
+    ssl_ctx.verify_mode = ssl.CERT_NONE
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+    candidate_urls: list[str] = []
+
+    # 1. Try DuckDuckGo Image Search
+    try:
+        q_enc = urllib.parse.quote(query)
+        page_req = urllib.request.Request(f"https://duckduckgo.com/?q={q_enc}&iax=images&ia=images", headers=headers)
+        with urllib.request.urlopen(page_req, timeout=12, context=ssl_ctx) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+        vqd_match = re.search(r'vqd=["\']?([^"\'&]+)', html)
+        if vqd_match:
+            vqd = urllib.parse.quote(vqd_match.group(1))
+            api_url = f"https://duckduckgo.com/i.js?l=us-en&o=json&q={q_enc}&vqd={vqd}&f=,,,&p=1"
+            api_req = urllib.request.Request(api_url, headers={**headers, "Referer": "https://duckduckgo.com/"})
+            with urllib.request.urlopen(api_req, timeout=12, context=ssl_ctx) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            for item in data.get("results", []):
+                img_u = item.get("image")
+                if img_u and img_u.startswith("http"):
+                    candidate_urls.append(img_u)
+    except Exception as ex:
+        print(f"[AI Find Image] DuckDuckGo search error: {ex}")
+
+    # 2. Fallback: Wikimedia Commons image search
+    if not candidate_urls:
+        try:
+            q_enc = urllib.parse.quote(query)
+            wiki_url = (
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+                f"&gsrsearch={q_enc}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&format=json"
+            )
+            wiki_req = urllib.request.Request(wiki_url, headers=headers)
+            with urllib.request.urlopen(wiki_req, timeout=12, context=ssl_ctx) as resp:
+                wdata = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            pages = (wdata.get("query") or {}).get("pages") or {}
+            for page in pages.values():
+                for info in page.get("imageinfo") or []:
+                    u = info.get("url")
+                    if u and any(u.lower().endswith(ext) for ext in (".jpg", ".jpeg", ".png", ".webp")):
+                        candidate_urls.append(u)
+        except Exception as ex:
+            print(f"[AI Find Image] Wikimedia search error: {ex}")
+
+    # 3. Download first valid image (> 4 KB)
+    for img_url in candidate_urls[:10]:
+        try:
+            dl_req = urllib.request.Request(img_url, headers=headers)
+            with urllib.request.urlopen(dl_req, timeout=15, context=ssl_ctx) as resp:
+                content_type = (resp.headers.get("Content-Type") or "").lower()
+                raw = resp.read()
+                if len(raw) < 4096:
+                    continue
+                ext = ".jpg"
+                if "png" in content_type or img_url.lower().endswith(".png"):
+                    ext = ".png"
+                elif "webp" in content_type or img_url.lower().endswith(".webp"):
+                    ext = ".webp"
+                filename = f"found_{uuid.uuid4().hex[:10]}{ext}"
+                file_full = AI_SCENES_DIR / filename
+                file_full.write_bytes(raw)
+                return {
+                    "status": "success",
+                    "filename": filename,
+                    "source_url": img_url,
+                    "local_path": str(file_full),
+                    "stream_url": f"http://{HOST}:{PORT}/ai/scenes/{filename}",
+                }
+        except Exception:
+            continue
+
+    raise HTTPException(status_code=404, detail=f"No downloadable images found for '{query}'. Try a simpler search or upload an image.")
+
+
 @app.post("/ai/generate-scene")
 def generate_ai_scene(req: GenerateSceneRequest):
     """Generates an AI background illustration using Flux / Pollinations with fallback."""

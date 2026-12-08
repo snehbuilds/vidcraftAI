@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Project, Cue } from '../types';
+import { Project, Cue, MediaAsset, AudioMixSettings } from '../types';
 import { generateVoice, RenderProgress } from '../videoGeneration';
 import { SceneJsonDialog } from './SceneJsonDialog';
 import { StudioStoryboard } from './StudioStoryboard';
@@ -10,6 +10,10 @@ import { StudioTimeline } from './StudioTimeline';
 interface StudioPageProps {
   project: Project;
   onUpdateProject: (updated: Partial<Project>) => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onNotify: (msg: string) => void;
   sidecarUrl: string;
   onOpenScriptModal: () => void;
@@ -23,6 +27,10 @@ interface StudioPageProps {
 export const StudioPage: React.FC<StudioPageProps> = ({
   project,
   onUpdateProject,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   onNotify,
   sidecarUrl,
   onOpenScriptModal,
@@ -34,13 +42,102 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 }) => {
   const [isDirectingScenes, setIsDirectingScenes] = useState(false);
   const [isSceneJsonOpen, setSceneJsonOpen] = useState(false);
-  const [selectedCueIdx, setSelectedCueIdx] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
+  const studioStateKey = `vidcraft-studio-state:${project.id}`;
+  const [selectedCueIdx, setSelectedCueIdx] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(studioStateKey) || '{}');
+      return typeof saved.selectedCueIdx === 'number'
+        ? Math.min(Math.max(0, saved.selectedCueIdx), Math.max(0, project.cues.length - 1))
+        : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [currentTime, setCurrentTime] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(studioStateKey) || '{}');
+      return typeof saved.currentTime === 'number' ? saved.currentTime : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [isPlaying, setIsPlaying] = useState(false);
-  const [tab, setTab] = useState<'Visual' | 'Voice' | 'Video/Audio' | 'Script'>('Visual');
+  const [tab, setTab] = useState<'Visual' | 'Voice' | 'Video/Audio' | 'Script'>(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(studioStateKey) || '{}');
+      if (['Visual', 'Voice', 'Video/Audio', 'Script'].includes(saved.tab)) return saved.tab;
+    } catch {}
+    return 'Visual';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        studioStateKey,
+        JSON.stringify({ selectedCueIdx, currentTime, tab }),
+      );
+    } catch {}
+  }, [studioStateKey, selectedCueIdx, currentTime, tab]);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
+  const [isRenderedVideoActive, setIsRenderedVideoActive] = useState(() => !!project.lastRenderUrl);
+
+  const [panelSizes, setPanelSizes] = useState<{
+    left: number;
+    right: number;
+    bottom: number;
+  }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vidcraft-studio-layout') || '{}');
+      return {
+        left: typeof saved.left === 'number' ? Math.min(460, Math.max(180, saved.left)) : 240,
+        right: typeof saved.right === 'number' ? Math.min(540, Math.max(220, saved.right)) : 300,
+        bottom: typeof saved.bottom === 'number' ? Math.min(460, Math.max(150, saved.bottom)) : 210,
+      };
+    } catch {
+      return { left: 240, right: 300, bottom: 210 };
+    }
+  });
+  const [resizingPane, setResizingPane] = useState<'left' | 'right' | 'bottom' | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('vidcraft-studio-layout', JSON.stringify(panelSizes));
+    } catch {}
+  }, [panelSizes]);
+
+  const startResize = (pane: 'left' | 'right' | 'bottom', e: React.PointerEvent) => {
+    e.preventDefault();
+    setResizingPane(pane);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startSizes = { ...panelSizes };
+
+    const onMove = (ev: PointerEvent) => {
+      if (pane === 'left') {
+        const nextLeft = Math.min(460, Math.max(180, startSizes.left + (ev.clientX - startX)));
+        setPanelSizes((s) => ({ ...s, left: Math.round(nextLeft) }));
+      } else if (pane === 'right') {
+        const nextRight = Math.min(540, Math.max(220, startSizes.right - (ev.clientX - startX)));
+        setPanelSizes((s) => ({ ...s, right: Math.round(nextRight) }));
+      } else {
+        const nextBottom = Math.min(460, Math.max(150, startSizes.bottom - (ev.clientY - startY)));
+        setPanelSizes((s) => ({ ...s, bottom: Math.round(nextBottom) }));
+      }
+    };
+
+    const onUp = () => {
+      setResizingPane(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const bgmRef = useRef<HTMLAudioElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(0);
   const playbackStartRef = useRef(0);
@@ -49,11 +146,17 @@ export const StudioPage: React.FC<StudioPageProps> = ({
   const duration = project.cartoon ? Math.max(cueEnd, project.duration || 0) : cueEnd;
   const currentCue = project.cues[selectedCueIdx] || project.cues[0];
 
-  // Sync HTML5 Audio element
+  useEffect(() => {
+    if (project.lastRenderUrl) setIsRenderedVideoActive(true);
+    else setIsRenderedVideoActive(false);
+  }, [project.lastRenderUrl]);
+
+  // Sync HTML5 Audio element & volume
   useEffect(() => {
     if (!project.audioUrl) return;
 
     const audio = new Audio(project.audioUrl);
+    audio.volume = Math.min(1, Math.max(0, project.audioMix?.voiceVolume ?? 1));
     audioRef.current = audio;
 
     return () => {
@@ -61,6 +164,42 @@ export const StudioPage: React.FC<StudioPageProps> = ({
       audioRef.current = null;
     };
   }, [project.audioUrl]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = Math.min(1, Math.max(0, project.audioMix?.voiceVolume ?? 1));
+    }
+  }, [project.audioMix?.voiceVolume]);
+
+  // Sync BGM audio element with auto-ducking
+  useEffect(() => {
+    if (!project.audioMix?.bgmUrl) {
+      bgmRef.current?.pause();
+      bgmRef.current = null;
+      return;
+    }
+    const bgm = new Audio(project.audioMix.bgmUrl);
+    bgm.loop = true;
+    bgmRef.current = bgm;
+    return () => {
+      bgm.pause();
+      bgmRef.current = null;
+    };
+  }, [project.audioMix?.bgmUrl]);
+
+  useEffect(() => {
+    const bgm = bgmRef.current;
+    if (!bgm) return;
+    const baseVol = project.audioMix?.bgmVolume ?? 0.25;
+    const ducked = project.audioMix?.autoDuck !== false && !!project.audioUrl;
+    bgm.volume = Math.min(1, Math.max(0, ducked ? baseVol * 0.45 : baseVol));
+    if (isPlaying) {
+      bgm.currentTime = currentTime % Math.max(1, bgm.duration || 60);
+      bgm.play().catch(() => {});
+    } else {
+      bgm.pause();
+    }
+  }, [isPlaying, project.audioMix?.bgmVolume, project.audioMix?.autoDuck, project.audioUrl]);
 
   // Update selected cue when currentTime changes
   useEffect(() => {
@@ -70,9 +209,9 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     }
   }, [currentTime, project.cues]);
 
-  // Animation Loop for timeline playback
+  // Animation Loop for timeline playback (when not driven by rendered <video>)
   useEffect(() => {
-    if (!isPlaying) {
+    if (!isPlaying || isRenderedVideoActive) {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
       return;
@@ -164,6 +303,85 @@ export const StudioPage: React.FC<StudioPageProps> = ({
     onUpdateProject({ cues: newCues });
   };
 
+  const handleTrimCue = (idx: number, start: number, end: number) => {
+    const newCues = [...project.cues];
+    if (!newCues[idx]) return;
+    newCues[idx] = { ...newCues[idx], start, end };
+    onUpdateProject({ cues: newCues });
+  };
+
+  const handleSplitAtPlayhead = () => {
+    const idx = project.cues.findIndex((c) => currentTime > c.start + 0.3 && currentTime < c.end - 0.3);
+    const targetIdx = idx !== -1 ? idx : selectedCueIdx;
+    const cue = project.cues[targetIdx];
+    if (!cue) return;
+    const splitTime =
+      idx !== -1
+        ? Math.round(currentTime * 10) / 10
+        : Math.round(((cue.start + cue.end) / 2) * 10) / 10;
+    if (splitTime <= cue.start + 0.2 || splitTime >= cue.end - 0.2) {
+      onNotify('Move playhead inside a scene to split.');
+      return;
+    }
+    const words = cue.text.trim().split(/\s+/);
+    const ratio = (splitTime - cue.start) / Math.max(0.1, cue.end - cue.start);
+    const splitWord = Math.max(1, Math.min(words.length - 1, Math.round(words.length * ratio)));
+    const firstText = words.length > 1 ? words.slice(0, splitWord).join(' ') : cue.text;
+    const secondText = words.length > 1 ? words.slice(splitWord).join(' ') : cue.text;
+    const first: Cue = { ...cue, end: splitTime, text: firstText };
+    const second: Cue = {
+      ...cue,
+      start: splitTime,
+      text: secondText,
+      title: cue.title ? `${cue.title} (2)` : `Scene ${targetIdx + 2}`,
+    };
+    const nextCues = [
+      ...project.cues.slice(0, targetIdx),
+      first,
+      second,
+      ...project.cues.slice(targetIdx + 1),
+    ];
+    onUpdateProject({ cues: nextCues });
+    setSelectedCueIdx(targetIdx + 1);
+    onNotify(`Split scene at ${splitTime.toFixed(1)}s`);
+  };
+
+  // NLE Keyboard Shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) onRedo?.();
+        else onUndo?.();
+        return;
+      }
+      if (e.code === 'Space' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'k') setIsPlaying(false);
+        else handleTogglePlay();
+      } else if (e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        handleScrub(Math.max(0, currentTime - 1));
+      } else if (e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        handleScrub(Math.min(duration, currentTime + 1));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleScrub(Math.max(0, Math.round((currentTime - 0.1) * 10) / 10));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleScrub(Math.min(duration, Math.round((currentTime + 0.1) * 10) / 10));
+      } else if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        handleSplitAtPlayhead();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const handleGenerateVoice = async () => {
     setIsGeneratingAudio(true);
     onNotify('Generating voiceover…');
@@ -243,15 +461,87 @@ export const StudioPage: React.FC<StudioPageProps> = ({
 
 
   return (
-    <div className="editor">
+    <div
+      ref={editorRef}
+      className="editor relative"
+      style={{
+        gridTemplateColumns: `${panelSizes.left}px minmax(260px, 1fr) ${panelSizes.right}px`,
+        gridTemplateRows: `minmax(240px, 1fr) ${panelSizes.bottom}px`,
+      }}
+    >
+      {/* Left Library Resizer */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize project library"
+        title="Drag to resize library (double-click to reset)"
+        onPointerDown={(e) => startResize('left', e)}
+        onDoubleClick={() => setPanelSizes((s) => ({ ...s, left: 240 }))}
+        style={{ left: `${panelSizes.left - 3}px`, bottom: `${panelSizes.bottom}px` }}
+        className={`hidden md:block absolute top-0 w-[6px] z-30 cursor-col-resize transition-colors ${
+          resizingPane === 'left' ? 'bg-accent' : 'hover:bg-accent/50'
+        }`}
+      />
+
+      {/* Right Inspector Resizer */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize inspector"
+        title="Drag to resize inspector (double-click to reset)"
+        onPointerDown={(e) => startResize('right', e)}
+        onDoubleClick={() => setPanelSizes((s) => ({ ...s, right: 300 }))}
+        style={{ right: `${panelSizes.right - 3}px`, bottom: `${panelSizes.bottom}px` }}
+        className={`hidden md:block absolute top-0 w-[6px] z-30 cursor-col-resize transition-colors ${
+          resizingPane === 'right' ? 'bg-accent' : 'hover:bg-accent/50'
+        }`}
+      />
+
+      {/* Bottom Timeline Resizer */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize timeline"
+        title="Drag to resize timeline (double-click to reset)"
+        onPointerDown={(e) => startResize('bottom', e)}
+        onDoubleClick={() => setPanelSizes((s) => ({ ...s, bottom: 210 }))}
+        style={{ bottom: `${panelSizes.bottom - 3}px` }}
+        className={`hidden md:block absolute left-0 right-0 h-[6px] z-30 cursor-row-resize transition-colors ${
+          resizingPane === 'bottom' ? 'bg-accent' : 'hover:bg-accent/50'
+        }`}
+      />
       <StudioStoryboard
         cues={project.cues}
         projectName={project.name}
         audioUrl={project.audioUrl}
+        sidecarUrl={sidecarUrl}
+        mediaBin={project.mediaBin}
+        audioMix={project.audioMix}
         selectedCueIdx={selectedCueIdx}
         onSelectCue={handleSelectCue}
         onAddScene={handleAddScene}
         onOpenScriptModal={onOpenScriptModal}
+        onAddMediaAsset={(asset: MediaAsset) =>
+          onUpdateProject({ mediaBin: [...(project.mediaBin || []), asset] })
+        }
+        onRemoveMediaAsset={(id: string) =>
+          onUpdateProject({ mediaBin: (project.mediaBin || []).filter((m) => m.id !== id) })
+        }
+        onAssignSceneBg={(url: string) => {
+          handleUpdateCue(selectedCueIdx, { ai_bg: url });
+          onNotify(`Assigned background to Scene ${selectedCueIdx + 1}`);
+        }}
+        onUpdateAudioMix={(patch: Partial<AudioMixSettings>) =>
+          onUpdateProject({
+            audioMix: {
+              voiceVolume: 1,
+              bgmVolume: 0.25,
+              autoDuck: true,
+              ...project.audioMix,
+              ...patch,
+            },
+          })
+        }
       />
 
       <StudioStage
@@ -262,6 +552,15 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         duration={duration}
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
+        onTimeSync={(t) => setCurrentTime(t)}
+        onPlaybackEnded={() => {
+          setIsPlaying(false);
+          setCurrentTime(duration);
+        }}
+        onPreviewModeChange={(mode) => {
+          setIsPlaying(false);
+          setIsRenderedVideoActive(mode === 'rendered' && !!project.lastRenderUrl);
+        }}
         onPrevScene={() => handleSelectCue(Math.max(0, selectedCueIdx - 1))}
         onNextScene={() => handleSelectCue(Math.min(project.cues.length - 1, selectedCueIdx + 1))}
         onUpdateProject={onUpdateProject}
@@ -314,7 +613,15 @@ export const StudioPage: React.FC<StudioPageProps> = ({
         selectedCueIdx={selectedCueIdx}
         currentTime={currentTime}
         duration={duration}
-        hasAudio={!!project.audioUrl}
+        hasAudio={!!project.audioUrl || !!project.lastRenderUrl}
+        audioSourceUrl={project.audioUrl || project.lastRenderUrl}
+        bgmName={project.audioMix?.bgmName}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onSplitAtPlayhead={handleSplitAtPlayhead}
+        onTrimCue={handleTrimCue}
         onSelectCue={handleSelectCue}
         onScrub={handleScrub}
         onOpenScriptModal={onOpenScriptModal}

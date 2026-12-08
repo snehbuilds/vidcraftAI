@@ -4,7 +4,7 @@ import { hasCurrentCartoonPlan } from '../cartoon';
 import { hasCurrentVoiceover } from '../videoGeneration';
 import { CartoonScenes } from './CartoonScenes';
 import { STYLES, PROVIDERS, VOICES } from '../constants';
-import { Play, RotateCcw, Download, ExternalLink, Sparkles, Sliders, Image as ImageIcon, Trash2, CheckCircle2, Upload } from 'lucide-react';
+import { Play, RotateCcw, Sparkles, Sliders, Image as ImageIcon, Trash2, CheckCircle2, Upload, Search } from 'lucide-react';
 
 interface StudioInspectorProps {
   project: Project;
@@ -55,6 +55,96 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
   const [aiPrompt, setAiPrompt] = useState<string>('');
   const [isGeneratingAiBg, setIsGeneratingAiBg] = useState<boolean>(false);
+  const [isFindingImages, setIsFindingImages] = useState<boolean>(false);
+  const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
+
+  const handleFindAndDownloadImage = async () => {
+    const queryText = (aiPrompt || currentCue?.title || currentCue?.text || project.name).trim();
+    if (!queryText) {
+      onNotify?.('Enter a search query for the scene image.');
+      return;
+    }
+    setIsFindingImages(true);
+    onNotify?.(`Searching & downloading image for "${queryText.slice(0, 40)}"...`);
+    try {
+      const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/ai/find-image`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: queryText, aspect: project.aspect || '9:16' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (data.stream_url) {
+        onUpdateCue(selectedCueIdx, { ai_bg: data.stream_url });
+        onNotify?.(`Image downloaded and applied to Scene ${selectedCueIdx + 1}`);
+      }
+    } catch (e: any) {
+      onNotify?.(`Image search failed: ${e.message}`);
+    } finally {
+      setIsFindingImages(false);
+    }
+  };
+
+  const handleFindAllSceneImages = async () => {
+    setIsFindingImages(true);
+    onNotify?.(`Finding & downloading images for ${project.cues.length} scenes...`);
+    try {
+      const updated = [...project.cues];
+      let foundCount = 0;
+      for (let i = 0; i < updated.length; i++) {
+        if (updated[i].ai_bg) continue;
+        const q = `${project.name} ${updated[i].title || ''} ${updated[i].text}`.trim().slice(0, 80);
+        try {
+          const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/ai/find-image`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: q, aspect: project.aspect || '9:16' }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.stream_url) {
+              updated[i] = { ...updated[i], ai_bg: data.stream_url };
+              foundCount++;
+            }
+          }
+        } catch {}
+      }
+      onUpdateProject({ cues: updated });
+      onNotify?.(
+        foundCount > 0
+          ? `Downloaded & applied images to ${foundCount} scenes.`
+          : 'No new images could be downloaded automatically.',
+      );
+    } finally {
+      setIsFindingImages(false);
+    }
+  };
+
+  const handleUploadSceneImage = async (file: File) => {
+    setIsUploadingImage(true);
+    onNotify?.(`Uploading ${file.name}...`);
+    try {
+      const dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('Could not read image'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(`${sidecarUrl.replace(/\/$/, '')}/media/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, data_base64: dataBase64 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      onUpdateCue(selectedCueIdx, { ai_bg: data.stream_url });
+      onNotify?.(`Uploaded & applied ${file.name} to Scene ${selectedCueIdx + 1}`);
+    } catch (e: any) {
+      onNotify?.(`Image upload failed: ${e.message}`);
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
 
   useEffect(() => {
     if (currentCue) {
@@ -241,22 +331,45 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleFindAndDownloadImage}
+                        disabled={isFindingImages}
+                        className="flex-1 bg-button hover:bg-hover text-accent font-semibold py-1.5 px-2 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1"
+                      >
+                        <Search className="w-3 h-3" /> Find New
+                      </button>
+                      <label className="flex-1 cursor-pointer bg-button hover:bg-hover text-text font-semibold py-1.5 px-2 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1">
+                        <Upload className="w-3 h-3 text-accent" /> Upload
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadSceneImage(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateCue(selectedCueIdx, { ai_bg: undefined })}
+                        className="bg-button hover:bg-hover text-muted hover:text-red-400 py-1.5 px-2.5 rounded-lg text-[11px] transition-colors"
+                        title="Remove Background"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={handleGenerateAiScene}
-                      disabled={isGeneratingAiBg}
-                      className="flex-1 bg-button hover:bg-hover text-accent font-semibold py-1.5 px-2 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1"
+                      onClick={handleFindAllSceneImages}
+                      disabled={isFindingImages}
+                      className="w-full bg-field hover:bg-hover border border-line text-text py-1.5 px-2 rounded-lg text-[11px] transition-colors"
                     >
-                      <RotateCcw className="w-3 h-3" /> Re-generate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateCue(selectedCueIdx, { ai_bg: undefined })}
-                      className="bg-button hover:bg-hover text-muted hover:text-red-400 py-1.5 px-2.5 rounded-lg text-[11px] transition-colors"
-                      title="Remove AI Background"
-                    >
-                      <Trash2 className="w-3 h-3" />
+                      {isFindingImages ? 'Finding images...' : 'Auto-Find Images for All Missing Scenes'}
                     </button>
                   </div>
                 </div>
@@ -266,18 +379,53 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     rows={2}
                     value={aiPrompt}
                     onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Describe scene scenery (e.g. cozy room with rainy window)..."
+                    placeholder="Search query or AI prompt (e.g. Royal Enfield Himalayan 450)..."
                     className="bg-panel border border-line rounded-lg p-2 w-full text-text outline-none focus:border-accent text-[11px] resize-none"
                   />
-                  <button
-                    type="button"
-                    onClick={handleGenerateAiScene}
-                    disabled={isGeneratingAiBg}
-                    className="bg-accent hover:bg-accent-hover text-on-accent font-bold py-2 px-3 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {isGeneratingAiBg ? 'Generating with Flux AI...' : 'Generate AI Scene (9:16)'}
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleFindAndDownloadImage}
+                      disabled={isFindingImages || isUploadingImage}
+                      className="bg-accent hover:bg-accent-hover text-on-accent font-bold py-2 px-2.5 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      {isFindingImages ? 'Finding...' : 'AI Find & Use'}
+                    </button>
+                    <label className="cursor-pointer bg-button hover:bg-hover border border-line text-text font-semibold py-2 px-2.5 rounded-lg text-[11px] transition-colors flex items-center justify-center gap-1.5">
+                      <Upload className="w-3.5 h-3.5 text-accent" />
+                      {isUploadingImage ? 'Uploading...' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUploadSceneImage(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleFindAllSceneImages}
+                      disabled={isFindingImages}
+                      className="bg-field hover:bg-hover border border-line text-text py-1.5 px-2 rounded-lg text-[10px] transition-colors"
+                    >
+                      Auto-Find All Scenes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiScene}
+                      disabled={isGeneratingAiBg}
+                      className="bg-field hover:bg-hover border border-line text-muted hover:text-text py-1.5 px-2 rounded-lg text-[10px] transition-colors flex items-center justify-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {isGeneratingAiBg ? 'Flux...' : 'Generate AI Art'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -491,13 +639,6 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   </span>
                 </div>
                 <div className="flex gap-2 mt-1">
-                  <a
-                    href={project.audioUrl}
-                    download="voiceover.wav"
-                    className="flex-1 text-center bg-button hover:bg-hover text-text text-[11px] py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1"
-                  >
-                    <Download className="w-3 h-3" /> Audio
-                  </a>
                   <button
                     onClick={onGenerateVoice}
                     disabled={isGeneratingAudio}
@@ -565,38 +706,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
             {hasVideo ? (
               <div className="flex flex-col gap-2">
-                <div className="rounded-lg overflow-hidden bg-black border border-line shadow-sm">
-                  <video
-                    controls
-                    autoPlay
-                    loop
-                    playsInline
-                    src={project.lastRenderUrl}
-                    className="w-full max-h-[200px] object-contain block"
-                  />
-                </div>
-                <div className="flex justify-between text-[11px] text-muted">
-                  <span className="truncate max-w-[130px] font-medium text-text">
+                <div className="flex justify-between text-[11px] text-muted bg-panel border border-line rounded-lg px-3 py-2">
+                  <span className="truncate max-w-[140px] font-medium text-text">
                     {project.lastRenderFilename || 'video.mp4'}
                   </span>
                   <span>{project.lastRenderSize ? `${project.lastRenderSize} MB` : 'MP4 1080p'}</span>
                 </div>
-                <div className="flex gap-2">
-                  <a
-                    href={project.lastRenderUrl}
-                    download={project.lastRenderFilename || 'video.mp4'}
-                    className="flex-1 text-center bg-accent hover:bg-accent-hover text-on-accent font-bold text-[11px] py-1.5 px-2 rounded-lg transition-colors flex items-center justify-center gap-1"
-                  >
-                    <Download className="w-3 h-3" /> Download MP4
-                  </a>
-                  <button
-                    onClick={() => window.open(project.lastRenderUrl, '_blank')}
-                    className="bg-button hover:bg-hover text-text text-[11px] py-1.5 px-2.5 rounded-lg transition-colors flex items-center justify-center"
-                    title="Open in new window"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                </div>
+                <p className="text-[11px] text-muted">
+                  Use <strong className="text-text">Export</strong> in the top bar to download MP4 or captions.
+                </p>
               </div>
             ) : (
               <div className="py-5 px-3 text-center bg-bg/50 rounded-lg border border-dashed border-line flex flex-col items-center gap-1">
@@ -743,15 +861,6 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             ? '🎬 Re-render Video'
             : '🎬 Generate Video'}
         </button>
-        {project.lastRenderUrl && (
-          <a
-            href={project.lastRenderUrl}
-            download={project.lastRenderFilename || 'video.mp4'}
-            className="bg-button hover:bg-hover text-text text-center font-medium py-1.5 px-2 rounded-lg text-[11px] flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" /> Download {project.lastRenderFilename || 'video.mp4'}
-          </a>
-        )}
       </div>
     </aside>
   );

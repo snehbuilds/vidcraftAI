@@ -7,6 +7,8 @@ import { Badge } from './ui/Badge';
 interface TopBarProps {
   page: string;
   projectName: string;
+  canExport?: boolean;
+  renderProgress?: { percent: number; message: string } | null;
   onNewProject: () => void;
   onExport: () => void;
 }
@@ -14,6 +16,8 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   page,
   projectName,
+  canExport = true,
+  renderProgress,
   onNewProject,
   onExport,
 }) => {
@@ -33,7 +37,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         {page === 'studio' ? projectName : page === 'home' ? 'Projects' : page === 'export' ? 'Exports' : page.charAt(0).toUpperCase() + page.slice(1)}
       </div>
 
-      {page === 'studio' && (
+      {renderProgress && (
+        <button
+          type="button"
+          onClick={onExport}
+          className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-selected border border-accent/40 text-[11px] text-accent font-mono tabular-nums"
+          title={renderProgress.message}
+        >
+          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+          <span>Rendering {Math.round(renderProgress.percent)}%</span>
+        </button>
+      )}
+
+      {page === 'studio' && canExport && (
         <div className="flex-none">
           <Button
             onClick={onExport}

@@ -16,6 +16,26 @@ export interface Cue {
   rate?: string;
 }
 
+export interface MediaAsset {
+  id: string;
+  name: string;
+  kind: 'image' | 'audio' | 'video';
+  url: string;
+}
+
+export interface AudioMixSettings {
+  voiceVolume: number; // 0..1.5
+  bgmVolume: number; // 0..1
+  bgmUrl?: string;
+  bgmName?: string;
+  autoDuck?: boolean;
+}
+
+export interface CaptionSettings {
+  kinetic?: boolean;
+  positionY?: number; // percentage from bottom (e.g. 9)
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -44,6 +64,9 @@ export interface Project {
   thumbnailUrl?: string;
   torqueSource?: { slug: string; kind: 'comparison' | 'spotlight' };
   torqueVoiceDirty?: boolean;
+  mediaBin?: MediaAsset[];
+  audioMix?: AudioMixSettings;
+  captions?: CaptionSettings;
 }
 
 export interface StyleOption {
